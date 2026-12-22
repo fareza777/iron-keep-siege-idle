@@ -14,22 +14,30 @@
   --border-subtle: rgba(94, 68, 39, 0.28);
   --panel-frame-img: url('/assets/ui/panel_stone_9slice.png');
   --card-frame-img: url('/assets/ui/panel_parchment_9slice.png');
+  --tab-active-img: url('/assets/ui/tab_banner_active.png');
+  --tab-idle-img: url('/assets/ui/tab_banner_idle.png');
+  --tab-active-color: #2f1d09;
+  --tab-idle-color: #f3ead7;
   --font-display: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
   --font-ui: 'Segoe UI', Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 :root[data-theme='dark'] {
-  --bg-app: #14171d;
+  --bg-app: #12151b;
   --bg-card-inner: #212631;
   --bg-card-subtle: #191d26;
   --text-primary: #f1e8d6;
-  --text-secondary: #b9b09f;
+  --text-secondary: #c0b7a6;
   --text-gold: #f5c85b;
   --text-iron: #a9c0d6;
   --text-crimson: #ff7b7b;
-  --border-subtle: rgba(212, 168, 76, 0.25);
+  --border-subtle: rgba(212, 168, 76, 0.28);
   --panel-frame-img: url('/assets/ui/panel_dark_iron_9slice.png');
   --card-frame-img: url('/assets/ui/panel_dark_iron_9slice.png');
+  --tab-active-img: url('/assets/ui/tab_banner_dark_active.png');
+  --tab-idle-img: url('/assets/ui/tab_banner_dark_idle.png');
+  --tab-active-color: #ffe38f;
+  --tab-idle-color: #c8cfd8;
 }
 
 * {
@@ -45,7 +53,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #1a1815;
+  background: #141210;
   font-family: var(--font-ui);
   color: var(--text-primary);
 }
@@ -71,7 +79,7 @@ body {
 
 .panel-stone-9slice {
   border-style: solid;
-  border-width: 12px;
+  border-width: 11px;
   border-image-source: var(--panel-frame-img);
   border-image-slice: 34 fill;
   border-image-repeat: stretch;
@@ -117,7 +125,7 @@ body {
 .btn-gold-9slice:disabled {
   border-image-source: url('/assets/ui/btn_shield_iron_9slice.png');
   color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
   opacity: 0.85;
   cursor: not-allowed;
 }
@@ -148,7 +156,8 @@ body {
   border-image-slice: 28 fill;
   border-image-repeat: stretch;
   background: transparent;
-  color: #fff6e5;
+  color: #fff8ea;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   font-weight: 800;
   font-family: var(--font-ui);
   cursor: pointer;
@@ -161,9 +170,9 @@ body {
 
 .bar-9slice {
   position: relative;
-  height: 18px;
+  height: 15px;
   border-style: solid;
-  border-width: 4px 6px;
+  border-width: 3px 5px;
   border-image-source: url('/assets/ui/bar_frame_9slice.png');
   border-image-slice: 18 fill;
   border-image-repeat: stretch;
@@ -171,7 +180,7 @@ body {
 }
 
 /* =========================================================================
-   DUAL SPLASH SCREEN (Game Logo -> Official F7 Developer Video)
+   DUAL SPLASH SCREEN
    ========================================================================= */
 
 .splash-overlay {
@@ -217,14 +226,8 @@ body {
 }
 
 @keyframes splashPop {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  from { opacity: 0; transform: translateY(14px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .splash-tagline {
@@ -292,7 +295,7 @@ body {
 }
 
 /* =========================================================================
-   MAIN PORTRAIT LAYOUT (Top 57% Battlefield + Bottom 43% Dock + Safe Banner)
+   MAIN PORTRAIT LAYOUT
    ========================================================================= */
 
 .game-root {
@@ -304,7 +307,7 @@ body {
 
 .battlefield-stage {
   position: relative;
-  flex: 0 0 54%;
+  flex: 0 0 53%;
   min-height: 295px;
   width: 100%;
   overflow: hidden;
@@ -326,14 +329,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
   z-index: 20;
 }
 
 .hud-resources {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 1px 6px;
   font-size: 12px;
   font-weight: 800;
@@ -347,8 +350,8 @@ body {
 }
 
 .ico-sm {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   object-fit: contain;
 }
 
@@ -395,7 +398,7 @@ body {
 
 .hud-status-row {
   position: absolute;
-  top: calc(44px + var(--safe-top));
+  top: calc(43px + var(--safe-top));
   left: 6px;
   right: 6px;
   display: flex;
@@ -406,7 +409,7 @@ body {
 }
 
 .wave-badge {
-  flex: 1;
+  flex: 1.05;
   padding: 2px 6px;
   display: flex;
   flex-direction: column;
@@ -424,7 +427,7 @@ body {
 .wave-line {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 12px;
 }
 
@@ -443,9 +446,10 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  background: rgba(24, 19, 14, 0.65);
+  background: rgba(22, 18, 14, 0.72);
   border-radius: 6px;
   padding: 3px 6px;
+  gap: 2px;
 }
 
 .bar-label-row {
@@ -454,7 +458,6 @@ body {
   font-size: 10px;
   font-weight: 700;
   color: #f8eed9;
-  margin-bottom: 2px;
 }
 
 .bar-fill-wall {
@@ -467,12 +470,39 @@ body {
   background: linear-gradient(90deg, #c92a2a, #ff6b6b);
 }
 
+.rally-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rally-label {
+  font-size: 9px;
+  font-weight: 800;
+  color: #ffe07d;
+  white-space: nowrap;
+}
+
+.rally-track {
+  flex: 1;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.rally-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e09f1f, #ffe066);
+  transition: width 0.15s ease;
+}
+
 .boss-banner {
   position: absolute;
-  top: calc(92px + var(--safe-top));
+  top: calc(96px + var(--safe-top));
   left: 14px;
   right: 14px;
-  background: rgba(58, 12, 12, 0.85);
+  background: rgba(58, 12, 12, 0.88);
   border: 1.5px solid #e6a832;
   border-radius: 6px;
   padding: 4px 8px;
@@ -498,16 +528,43 @@ body {
   font-size: 9px;
 }
 
+.boss-alert {
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fff3b0;
+  text-align: center;
+  letter-spacing: 0.3px;
+}
+
 .bar-fill-boss {
   height: 100%;
   background: linear-gradient(90deg, #a61e1e, #ff5252);
   transition: width 0.14s ease;
 }
 
+.challenge-boss-pill {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(98px + var(--safe-top));
+  z-index: 23;
+  border-style: solid;
+  border-width: 7px 12px;
+  border-image-source: url('/assets/ui/btn_shield_gold_9slice.png');
+  border-image-slice: 28 fill;
+  background: transparent;
+  color: #2b1402;
+  font-size: 11.5px;
+  font-weight: 900;
+  cursor: pointer;
+  animation: pulseBtn 1.5s infinite;
+}
+
 .repair-ad-pill {
   position: absolute;
   right: 8px;
-  bottom: 58px;
+  bottom: 62px;
   z-index: 22;
   border-style: solid;
   border-width: 6px 9px;
@@ -515,6 +572,7 @@ body {
   border-image-slice: 28 fill;
   background: transparent;
   color: #fff8e6;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   font-size: 11px;
   font-weight: 800;
   cursor: pointer;
@@ -526,37 +584,39 @@ body {
   50% { transform: scale(1.04); }
 }
 
-/* TACTICAL COMMAND STRIP */
+/* 6-COMMAND TACTICAL SHIELD STRIP */
 .tactical-strip {
   position: absolute;
-  bottom: 6px;
-  left: 6px;
-  right: 6px;
+  bottom: 5px;
+  left: 5px;
+  right: 5px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
   z-index: 20;
 }
 
 .btn-tactical {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  gap: 1px;
   border-style: solid;
-  border-width: 6px 8px;
+  border-width: 5px 5px;
   border-image-source: url('/assets/ui/btn_shield_crimson_9slice.png');
   border-image-slice: 28 fill;
   background: transparent;
   color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
-  padding: 1px 2px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  padding: 1px 0;
   cursor: pointer;
-  text-align: left;
+  text-align: center;
   transition: transform 0.08s ease;
 }
 
 .btn-tactical:active:not(:disabled) {
-  transform: scale(0.95);
+  transform: scale(0.94);
 }
 
 .btn-tactical:disabled {
@@ -566,35 +626,27 @@ body {
 }
 
 .ico-tac {
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-}
-
-.tac-meta {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.1;
-  min-width: 0;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
 }
 
 .tac-name {
-  font-size: 10.5px;
+  font-size: 9px;
   font-weight: 800;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.05;
 }
 
 .tac-cd {
-  font-size: 9.5px;
+  font-size: 8.5px;
   color: #ffe388;
-  font-weight: 700;
+  font-weight: 800;
+  line-height: 1.05;
 }
 
 .toast-host {
   position: absolute;
-  top: calc(96px + var(--safe-top));
+  top: calc(98px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
   width: 88%;
@@ -607,16 +659,15 @@ body {
 }
 
 .toast-item {
-  background: rgba(28, 22, 16, 0.9);
+  background: rgba(28, 22, 16, 0.92);
   border: 1.5px solid #e2b144;
   color: #fff4d2;
   padding: 5px 12px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   text-align: center;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  animation: toastIn 0.2s ease-out;
 }
 
 .toast-item.boss {
@@ -624,13 +675,8 @@ body {
   border-color: #ffca57;
 }
 
-@keyframes toastIn {
-  from { opacity: 0; transform: translateY(-6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 /* =========================================================================
-   BOTTOM 43% CONTROL DOCK (Carved Stone / Forged Iron + Parchment Cards)
+   BOTTOM CONTROL DOCK (Theme-Aware Carved Stone / Forged Dark Iron Tabs!)
    ========================================================================= */
 
 .control-dock {
@@ -645,7 +691,7 @@ body {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
   flex-shrink: 0;
 }
 
@@ -656,11 +702,12 @@ body {
   justify-content: center;
   gap: 4px;
   border-style: solid;
-  border-width: 6px 7px;
-  border-image-source: url('/assets/ui/tab_banner_idle.png');
+  border-width: 6px 6px;
+  border-image-source: var(--tab-idle-img);
   border-image-slice: 24 fill;
   background: transparent;
-  color: #f3ead7;
+  color: var(--tab-idle-color);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
   font-family: var(--font-display);
   font-size: 11px;
   font-weight: 700;
@@ -669,8 +716,9 @@ body {
 }
 
 .dock-tab.active {
-  border-image-source: url('/assets/ui/tab_banner_active.png');
-  color: #2f1d09;
+  border-image-source: var(--tab-active-img);
+  color: var(--tab-active-color);
+  text-shadow: none;
   transform: translateY(-1px);
 }
 
@@ -699,7 +747,6 @@ body {
   border-radius: 3px;
 }
 
-/* TOOLBAR INSIDE FORTRESS TAB */
 .sub-toolbar {
   display: flex;
   align-items: center;
@@ -717,12 +764,12 @@ body {
 }
 
 .btn-mult {
-  padding: 2px 8px;
+  padding: 3px 7px;
   border-radius: 4px;
   border: 1.5px solid var(--border-subtle);
   background: var(--bg-card-subtle);
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   cursor: pointer;
 }
@@ -733,7 +780,7 @@ body {
   border-color: #7c520a;
 }
 
-/* UPGRADE & RESEARCH CARDS */
+/* CARDS */
 .item-card {
   display: flex;
   align-items: center;
@@ -765,28 +812,44 @@ body {
 
 .item-title-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
 }
 
 .item-title {
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.counter-badge {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(160, 108, 22, 0.16);
+  border: 1px solid rgba(160, 108, 22, 0.42);
+  color: var(--text-gold);
+  margin-right: 4px;
 }
 
 .item-lv {
   font-size: 11px;
   font-weight: 800;
   color: var(--text-gold);
+  flex-shrink: 0;
 }
 
 .item-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-secondary);
-  margin-top: 1px;
+  margin-top: 2px;
   line-height: 1.25;
 }
 
@@ -819,14 +882,13 @@ body {
 }
 
 .item-buy-cost {
-  font-size: 10.5px;
-  opacity: 0.92;
+  font-size: 10px;
+  opacity: 0.94;
 }
 
-/* SUB-PILLS INSIDE CHRONICLES & GARRISON */
 .section-heading {
   font-family: var(--font-display);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--text-gold);
   margin: 4px 2px 2px;
@@ -848,7 +910,7 @@ body {
 
 .prov-thumb {
   width: 100%;
-  height: 54px;
+  height: 52px;
   object-fit: cover;
   border-radius: 4px;
   border: 1.5px solid var(--border-subtle);
@@ -869,8 +931,8 @@ body {
 }
 
 .chronicle-art {
-  width: 64px;
-  height: 64px;
+  width: 62px;
+  height: 62px;
   object-fit: contain;
 }
 
@@ -879,14 +941,14 @@ body {
 }
 
 .chronicle-lore {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--text-secondary);
   text-align: justify;
   line-height: 1.32;
 }
 
 /* =========================================================================
-   POLICY-COMPLIANT ADMOB BANNER DOCK (SAFE AREA PROTECTED)
+   ADMOB BANNER DOCK (SAFE AREA PROTECTED)
    ========================================================================= */
 
 .admob-banner-dock {
@@ -931,14 +993,14 @@ body {
 }
 
 /* =========================================================================
-   MODALS (Onboarding, Daily Rewards, Offline, Boss Chest, Settings/Shop)
+   MODALS
    ========================================================================= */
 
 .modal-backdrop {
   position: absolute;
   inset: 0;
   z-index: 500;
-  background: rgba(12, 10, 8, 0.72);
+  background: rgba(12, 10, 8, 0.74);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -965,7 +1027,7 @@ body {
 .modal-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 16.5px;
   color: var(--text-primary);
 }
 
@@ -1041,7 +1103,7 @@ body {
 }
 
 .toggle-btn {
-  min-width: 78px;
+  min-width: 82px;
   padding: 4px 10px;
   border-radius: 5px;
   border: 1.5px solid var(--border-subtle);
@@ -1095,4 +1157,36 @@ body {
   display: block;
   font-size: 14px;
   color: var(--text-gold);
+}
+
+/* Native Android: reserve exact AdMob banner height cleanly without duplicate web placeholder text */
+:root[data-native='true'] .admob-banner-inner {
+  visibility: hidden;
+  border-color: transparent;
+  background: transparent;
+}
+
+/* Crisp compact scaling for 360dp phones (e.g. Redmi 17 720x1600) */
+@media (max-width: 380px) {
+  .dock-tab {
+    font-size: 10px;
+    gap: 2px;
+  }
+  .ico-tab {
+    width: 13px;
+    height: 13px;
+  }
+  .item-title {
+    font-size: 12px;
+  }
+  .item-sub {
+    font-size: 9.8px;
+  }
+  .item-buy-btn {
+    min-width: 74px;
+    font-size: 10.5px;
+  }
+  .tac-name {
+    font-size: 8.5px;
+  }
 }

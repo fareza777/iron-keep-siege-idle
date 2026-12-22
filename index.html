@@ -44,7 +44,7 @@
 
       <!-- MAIN PORTRAIT GAME LAYOUT -->
       <main id="game-root" class="game-root">
-        <!-- TOP ~57%: LIVE FULL-ANIMATION MEDIEVAL SIEGE DIORAMA -->
+        <!-- TOP ~54%: LIVE FULL-ANIMATION MEDIEVAL SIEGE DIORAMA -->
         <section id="battlefield-stage" class="battlefield-stage">
           <canvas id="battle-canvas"></canvas>
 
@@ -53,11 +53,11 @@
             <div class="hud-resources panel-iron-slim">
               <div class="res-pill" title="Gold Treasury">
                 <img src="./assets/sprites/icon_gold.png" alt="Gold" class="ico-sm" />
-                <span id="hud-gold">30</span>
+                <span id="hud-gold">35</span>
               </div>
               <div class="res-pill" title="Forged Iron Ingots">
                 <img src="./assets/sprites/icon_iron.png" alt="Iron" class="ico-sm" />
-                <span id="hud-iron">6</span>
+                <span id="hud-iron">8</span>
               </div>
               <div class="res-pill" title="Royal Seals (Prestige)">
                 <img src="./assets/sprites/icon_seal.png" alt="Seals" class="ico-sm" />
@@ -76,7 +76,7 @@
             </div>
           </header>
 
-          <!-- WAVE BANNER + WALL INTEGRITY BARS -->
+          <!-- WAVE BANNER + WALL INTEGRITY & RALLY BARS -->
           <div class="hud-status-row">
             <div class="wave-badge panel-iron-slim">
               <div id="hud-province" class="prov-label">Green Valley Keep</div>
@@ -88,16 +88,20 @@
             </div>
             <div class="wall-bar-wrap">
               <div class="bar-label-row">
-                <span>Wall Integrity</span>
-                <span id="hud-wall-text">140 / 140</span>
+                <span>Wall</span>
+                <span id="hud-wall-text">142 / 142</span>
               </div>
               <div class="bar-9slice">
                 <div id="hud-wall-fill" class="bar-fill-wall" style="width: 100%"></div>
               </div>
+              <div class="rally-row">
+                <span id="hud-rally-label" class="rally-label">Rally 0%</span>
+                <div class="rally-track"><div id="hud-rally-fill" class="rally-fill" style="width: 0%"></div></div>
+              </div>
             </div>
           </div>
 
-          <!-- BOSS SIEGE ENGINE WARNING BAR (Hidden unless Boss Active) -->
+          <!-- BOSS SIEGE ENGINE WARNING BAR (With Live Counter Hint!) -->
           <div id="boss-banner" class="boss-banner hidden">
             <div class="boss-title-row">
               <span id="boss-name">IRONCLAD WAR RAM</span>
@@ -106,35 +110,50 @@
             <div class="bar-9slice">
               <div id="boss-hp-fill" class="bar-fill-boss" style="width: 100%"></div>
             </div>
+            <div id="boss-alert" class="boss-alert hidden"></div>
           </div>
 
-          <!-- EMERGENCY WALL REPAIR REWARDED AD PILL (Shows when wall < 55%) -->
+          <!-- CHALLENGE PENDING BOSS BUTTON (When farming safely after a Boss loss) -->
+          <button id="btn-challenge-boss" class="challenge-boss-pill hidden">
+            <span id="btn-challenge-boss-text">Challenge Boss (Wave 10)</span>
+          </button>
+
+          <!-- EMERGENCY WALL REPAIR REWARDED AD PILL -->
           <button id="btn-repair-ad" class="repair-ad-pill hidden">
             <span>Mend Wall 100% (Ad)</span>
           </button>
 
-          <!-- TACTICAL COMMAND STRIP -->
+          <!-- 6-COMMAND TACTICAL SHIELD STRIP -->
           <div class="tactical-strip">
-            <button id="tac-arrow_storm" class="btn-tactical" data-tac="arrow_storm">
-              <img src="./assets/sprites/icon_bow.png" alt="Arrow Storm" class="ico-tac" />
-              <div class="tac-meta">
-                <span class="tac-name">Arrow Storm</span>
-                <span class="tac-cd" id="cd-arrow_storm">READY</span>
-              </div>
+            <button id="tac-arrow_storm" class="btn-tactical" data-tac="arrow_storm" title="Arrow Storm">
+              <img src="./assets/sprites/icon_bow.png" alt="" class="ico-tac" />
+              <span class="tac-name">Volley</span>
+              <span class="tac-cd" id="cd-arrow_storm">RDY</span>
             </button>
-            <button id="tac-trebuchet_barrage" class="btn-tactical" data-tac="trebuchet_barrage">
-              <img src="./assets/sprites/icon_trebuchet.png" alt="Trebuchet Barrage" class="ico-tac" />
-              <div class="tac-meta">
-                <span class="tac-name">Barrage</span>
-                <span class="tac-cd" id="cd-trebuchet_barrage">READY</span>
-              </div>
+            <button id="tac-trebuchet_barrage" class="btn-tactical" data-tac="trebuchet_barrage" title="Trebuchet Barrage">
+              <img src="./assets/sprites/icon_trebuchet.png" alt="" class="ico-tac" />
+              <span class="tac-name">Barrage</span>
+              <span class="tac-cd" id="cd-trebuchet_barrage">RDY</span>
             </button>
-            <button id="tac-knight_charge" class="btn-tactical" data-tac="knight_charge">
-              <img src="./assets/sprites/icon_knight.png" alt="Knight Charge" class="ico-tac" />
-              <div class="tac-meta">
-                <span class="tac-name">Charge</span>
-                <span class="tac-cd" id="cd-knight_charge">READY</span>
-              </div>
+            <button id="tac-knight_charge" class="btn-tactical" data-tac="knight_charge" title="Knight Charge">
+              <img src="./assets/sprites/icon_knight.png" alt="" class="ico-tac" />
+              <span class="tac-name">Charge</span>
+              <span class="tac-cd" id="cd-knight_charge">RDY</span>
+            </button>
+            <button id="tac-boiling_deluge" class="btn-tactical" data-tac="boiling_deluge" title="Boiling Deluge">
+              <img src="./assets/sprites/icon_iron.png" alt="" class="ico-tac" />
+              <span class="tac-name">Deluge</span>
+              <span class="tac-cd" id="cd-boiling_deluge">W5</span>
+            </button>
+            <button id="tac-steel_volley" class="btn-tactical" data-tac="steel_volley" title="Steel Ballista Line">
+              <img src="./assets/sprites/icon_spear.png" alt="" class="ico-tac" />
+              <span class="tac-name">Pierce</span>
+              <span class="tac-cd" id="cd-steel_volley">W8</span>
+            </button>
+            <button id="tac-war_horn_rally" class="btn-tactical" data-tac="war_horn_rally" title="Sunlit War Horn Rally">
+              <img src="./assets/sprites/icon_banner.png" alt="" class="ico-tac" />
+              <span class="tac-name">Rally</span>
+              <span class="tac-cd" id="cd-war_horn_rally">W10</span>
             </button>
           </div>
 
@@ -142,7 +161,7 @@
           <div id="toast-host" class="toast-host"></div>
         </section>
 
-        <!-- BOTTOM ~43%: CUSTOM BLENDER-BAKED 9-SLICE MEDIEVAL CONTROL DOCK -->
+        <!-- BOTTOM ~46%: CUSTOM BLENDER-BAKED 9-SLICE MEDIEVAL CONTROL DOCK -->
         <section id="control-dock" class="control-dock panel-stone-9slice">
           <nav class="dock-tabs">
             <button class="dock-tab active" data-tab="fortress">
@@ -159,7 +178,7 @@
               <span id="badge-armory" class="notif-dot hidden"></span>
             </button>
             <button class="dock-tab" data-tab="chronicles">
-              <img src="./assets/sprites/icon_knight.png" alt="" class="ico-tab" />
+              <img src="./assets/sprites/icon_scroll.png" alt="" class="ico-tab" />
               <span>Chronicles</span>
               <span id="badge-chronicles" class="notif-dot hidden"></span>
             </button>
@@ -178,7 +197,7 @@
         </footer>
       </main>
 
-      <!-- MODAL LAYER (Onboarding, Daily Rewards, Offline Treasury, Boss Chest, Settings/About/Shop) -->
+      <!-- MODAL LAYER -->
       <div id="modal-backdrop" class="modal-backdrop hidden">
         <div id="modal-card" class="modal-card panel-stone-9slice"></div>
       </div>

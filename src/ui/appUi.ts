@@ -3,6 +3,7 @@ import {
   ACHIEVEMENT_DEFS,
   CHARTER_DEFS,
   CHRONICLE_ENTRIES,
+  DAILY_ORDERS,
   DAILY_REWARDS,
   getBulkUpgradeCost,
   getCharterCostSeals,
@@ -29,11 +30,10 @@ import { nativeBridge } from '../native/bridge';
 export class GameUI {
   private ctrl: GameController;
   private activeTab: DockTab = 'fortress';
-  private chronicleSub: 'codex' | 'achievements' | 'stats' = 'codex';
+  private chronicleSub: 'orders' | 'codex' | 'achievements' | 'stats' = 'orders';
   private modalOpen = false;
   private lastDockHash = '';
 
-  // Cached DOM refs
   private elGold = document.getElementById('hud-gold')!;
   private elIron = document.getElementById('hud-iron')!;
   private elSeals = document.getElementById('hud-seals')!;
@@ -43,9 +43,14 @@ export class GameUI {
   private elDps = document.getElementById('hud-dps')!;
   private elWallText = document.getElementById('hud-wall-text')!;
   private elWallFill = document.getElementById('hud-wall-fill')!;
+  private elRallyLabel = document.getElementById('hud-rally-label')!;
+  private elRallyFill = document.getElementById('hud-rally-fill')!;
   private elBossBanner = document.getElementById('boss-banner')!;
   private elBossName = document.getElementById('boss-name')!;
   private elBossFill = document.getElementById('boss-hp-fill')!;
+  private elBossAlert = document.getElementById('boss-alert')!;
+  private elChallengeBoss = document.getElementById('btn-challenge-boss')!;
+  private elChallengeBossText = document.getElementById('btn-challenge-boss-text')!;
   private elRepairAd = document.getElementById('btn-repair-ad')!;
   private elSpeed = document.getElementById('btn-speed')!;
   private elBadgeDaily = document.getElementById('badge-daily')!;
@@ -61,25 +66,25 @@ export class GameUI {
     this.ctrl = ctrl;
     this.bindStaticHandlers();
     document.documentElement.dataset.theme = ctrl.state.settings.theme;
+    if (nativeBridge.isNative) {
+      document.documentElement.dataset.native = 'true';
+    }
     this.refreshAll(true);
   }
 
   private bindStaticHandlers(): void {
-    // Unlock audio on any first interaction
     const unlockOnce = () => {
       audio.unlock();
       window.removeEventListener('pointerdown', unlockOnce);
     };
     window.addEventListener('pointerdown', unlockOnce, { passive: true });
 
-    // Canvas direct tap (Supply Cart loot & manual arrow volley)
     const canvas = document.getElementById('battle-canvas') as HTMLCanvasElement;
     canvas.addEventListener('pointerdown', (ev) => {
       audio.unlock();
       this.ctrl.engine.handlePointerTap(ev.clientX, ev.clientY);
     });
 
-    // Top HUD action buttons
     this.elSpeed.addEventListener('click', () => this.ctrl.cycleSpeed());
     document.getElementById('btn-daily')!.addEventListener('click', () => {
       audio.playUiClick();
@@ -101,8 +106,11 @@ export class GameUI {
       audio.playUiClick();
       await this.ctrl.repairWallViaAd();
     });
+    this.elChallengeBoss.addEventListener('click', () => {
+      audio.playBossHorn();
+      this.ctrl.challengePendingBoss();
+    });
 
-    // Tactical Command buttons
     document.querySelectorAll<HTMLButtonElement>('.btn-tactical').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.tac as TacticalId;
@@ -110,7 +118,6 @@ export class GameUI {
       });
     });
 
-    // Dock Tab Switcher
     document.querySelectorAll<HTMLButtonElement>('.dock-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         audio.playUiClick();
@@ -121,7 +128,6 @@ export class GameUI {
       });
     });
 
-    // Event delegation inside dock body (fast, zero memory leaks!)
     this.elDockBody.addEventListener('click', async (ev) => {
       const target = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
       if (!target) return;
@@ -146,15 +152,16 @@ export class GameUI {
         this.openPrestigeConfirmModal();
       } else if (action === 'chron-sub') {
         audio.playUiClick();
-        this.chronicleSub = target.dataset.sub as 'codex' | 'achievements' | 'stats';
+        this.chronicleSub = target.dataset.sub as 'orders' | 'codex' | 'achievements' | 'stats';
         this.lastDockHash = '';
         this.renderDock();
       } else if (action === 'claim-ach') {
         this.ctrl.claimAchievement(target.dataset.id!);
+      } else if (action === 'claim-order') {
+        this.ctrl.claimDailyOrder(target.dataset.id!);
       }
     });
 
-    // Modal backdrop close
     this.elModalBackdrop.addEventListener('click', (ev) => {
       if (ev.target === this.elModalBackdrop) this.closeModal();
     });
@@ -182,49 +189,71 @@ export class GameUI {
     this.elSeals.textContent = formatNum(s.seals);
     this.elProv.textContent = prov.name;
     this.elWave.textContent = `Wave ${s.wave}`;
-    this.elRem.textContent = snap.isBossWave ? 'BOSS SIEGE' : `${snap.remaining} left`;
+    this.elRem.textContent = snap.isBossWave ? 'BOSS' : `${snap.remaining} left`;
     this.elDps.textContent = `${formatNum(getTotalGarrisonDps(s))} DPS`;
     this.elSpeed.textContent = `${s.speedMult}x`;
 
     const maxWall = getMaxWallHp(s);
     const wallPct = Math.max(0, Math.min(100, (s.wallHp / maxWall) * 100));
-    this.elWallText.textContent = `${formatNum(s.wallHp)} / ${formatNum(maxWall)}`;
+    this.elWallText.textContent = `${formatNum(s.wallHp)}/${formatNum(maxWall)}`;
     this.elWallFill.style.width = `${wallPct}%`;
     this.elWallFill.classList.toggle('low', wallPct < 35);
 
-    // Emergency wall repair ad pill when wall is battered
+    // Garrison Sunlit Rally Meter
+    if (snap.rallyActiveSec > 0) {
+      this.elRallyLabel.textContent = `RALLY ${snap.rallyActiveSec.toFixed(0)}s (2xG)`;
+      this.elRallyFill.style.width = '100%';
+    } else {
+      this.elRallyLabel.textContent = `Rally ${snap.rallyPct}%`;
+      this.elRallyFill.style.width = `${snap.rallyPct}%`;
+    }
+
     this.elRepairAd.classList.toggle('hidden', wallPct >= 55);
 
-    // Boss warning bar
+    // Challenge Pending Boss pill
+    if (s.pendingBossWave && !snap.bossName) {
+      this.elChallengeBoss.classList.remove('hidden');
+      this.elChallengeBossText.textContent = `Challenge Boss (Wave ${s.pendingBossWave})`;
+    } else {
+      this.elChallengeBoss.classList.add('hidden');
+    }
+
+    // Boss warning bar + interactive counter tip
     if (snap.bossName) {
       this.elBossBanner.classList.remove('hidden');
       this.elBossName.textContent = snap.bossName;
       this.elBossFill.style.width = `${Math.round(snap.bossHpPct * 100)}%`;
+      if (snap.bossAlert) {
+        this.elBossAlert.classList.remove('hidden');
+        this.elBossAlert.textContent = snap.bossAlert;
+      } else {
+        this.elBossAlert.classList.add('hidden');
+      }
     } else {
       this.elBossBanner.classList.add('hidden');
     }
 
-    // Tactical cooldown labels
+    // All 6 Tactical Commands
     for (const id of Object.keys(TACTICAL_DEFS) as TacticalId[]) {
+      const def = TACTICAL_DEFS[id];
+      const unlocked = s.stats.highestWave >= def.unlockWave;
       const rem = s.tacticalCooldowns[id];
       const btn = document.getElementById(`tac-${id}`) as HTMLButtonElement;
       const cdEl = document.getElementById(`cd-${id}`)!;
-      btn.disabled = rem > 0;
-      cdEl.textContent = rem > 0 ? `${Math.ceil(rem)}s` : 'READY';
+      btn.disabled = !unlocked || rem > 0;
+      cdEl.textContent = !unlocked ? `W${def.unlockWave}` : rem > 0 ? `${Math.ceil(rem)}s` : 'RDY';
     }
 
-    // Notification dots
+    // Badges
     this.elBadgeDaily.classList.toggle('hidden', !this.ctrl.canClaimDailyReward());
     const canStartResearch =
       !s.activeResearch &&
       RESEARCH_DEFS.some((r) => s.researchLevels[r.id] < r.maxLevel && s.iron >= getResearchCostIron(r.id, s.researchLevels[r.id]));
     this.elBadgeArmory.classList.toggle('hidden', !canStartResearch);
-    this.elBadgeChron.classList.toggle('hidden', !this.ctrl.hasClaimableAchievement());
+    this.elBadgeChron.classList.toggle('hidden', !(this.ctrl.hasClaimableAchievement() || this.ctrl.hasClaimableDailyOrder()));
 
-    // Hide AdMob banner dock cleanly if Remove Ads is owned
     this.elBannerDock.classList.toggle('hidden', s.removeAds);
 
-    // Only re-render Dock DOM when values visible in current tab actually changed (prevents scroll jump!)
     const dockHash = this.computeDockHash();
     if (forceDock || dockHash !== this.lastDockHash) {
       this.lastDockHash = dockHash;
@@ -240,7 +269,7 @@ export class GameUI {
         const cost = this.ctrl.buyMult === 'max' ? getMaxAffordable(u.id, lv, s.gold).count : s.gold >= getBulkUpgradeCost(u.id, lv, this.ctrl.buyMult) ? 1 : 0;
         return `${lv}:${cost}`;
       }).join('|');
-      return `f:${this.ctrl.buyMult}:${s.wave}:${affordBits}`;
+      return `f:${this.ctrl.buyMult}:${s.stats.highestWave}:${affordBits}`;
     }
     if (this.activeTab === 'armory') {
       const sec = s.activeResearch ? Math.ceil((s.activeResearch.endsAt - Date.now()) / 1000) : 0;
@@ -249,7 +278,7 @@ export class GameUI {
     if (this.activeTab === 'garrison') {
       return `g:${s.provinceIndex}:${s.unlockedProvinces}:${s.wave}:${s.seals}:${JSON.stringify(s.charters)}`;
     }
-    return `c:${this.chronicleSub}:${s.unlockedChronicles.length}:${s.claimedAchievements.length}:${s.stats.totalKills}:${s.stats.highestWave}`;
+    return `c:${this.chronicleSub}:${s.unlockedChronicles.length}:${s.claimedAchievements.length}:${s.stats.totalKills}:${s.stats.upgradesBought}:${s.stats.tacticalsUsed}:${s.dailyOrders?.claimedIds.length || 0}`;
   }
 
   private renderDock(): void {
@@ -269,7 +298,7 @@ export class GameUI {
   private buildFortressTabHtml(): string {
     const s = this.ctrl.state;
     const tier = getFortressTier(s.upgrades.wall);
-    const tierName = tier === 3 ? 'Grand Citadel' : tier === 2 ? 'Stone Bastion' : 'Wooden Palisade';
+    const tierName = tier === 4 ? 'Imperial Keep' : tier === 3 ? 'Grand Citadel' : tier === 2 ? 'Stone Bastion' : 'Wooden Palisade';
     const passive = getPassiveGoldPerSec(s);
 
     let html = `
@@ -303,15 +332,20 @@ export class GameUI {
 
       let statStr = u.subtitle;
       if (u.id === 'wall') {
-        statStr = `Wall HP ${formatNum(getMaxWallHp(s))} • Next x${ms.mult} at Lv ${ms.target}`;
+        statStr = `Wall HP ${formatNum(getMaxWallHp(s))} • x${ms.mult} at Lv ${ms.target}`;
       } else if (u.id === 'treasury') {
-        statStr = `+${Math.round(lv * 18)}% Bounty • Next x${ms.mult} at Lv ${ms.target}`;
+        statStr = `+${Math.round(lv * 18)}% Bounty • x${ms.mult} at Lv ${ms.target}`;
+      } else if (u.id === 'blacksmith') {
+        statStr = `+${lv * 10}% All DPS • x${ms.mult} at Lv ${ms.target}`;
+      } else if (u.id === 'royal_mint') {
+        statStr = `+${lv * 35}% Tax & Convoy • x${ms.mult} at Lv ${ms.target}`;
       } else if (lv > 0) {
-        statStr = `${formatNum(getWeaponDamage(u.id, s))} Hit • Next x${ms.mult} at Lv ${ms.target}`;
+        statStr = `${formatNum(getWeaponDamage(u.id, s))} Hit • x${ms.mult} at Lv ${ms.target}`;
       } else if (locked) {
         statStr = `Unlocks at Wave ${u.unlockWave}`;
       }
 
+      const badge = u.counterTag ? `<span class="counter-badge">${u.counterTag}</span>` : '';
       html += `
         <div class="card-parchment-9slice item-card">
           <div class="item-icon-box">
@@ -322,7 +356,7 @@ export class GameUI {
               <span class="item-title">${u.name}</span>
               <span class="item-lv">Lv ${lv}</span>
             </div>
-            <div class="item-sub">${statStr}</div>
+            <div class="item-sub">${badge}${statStr}</div>
             <div class="milestone-mini"><div class="milestone-mini-fill" style="width:${msPct}%"></div></div>
           </div>
           <button class="btn-gold-9slice item-buy-btn" data-action="buy-upgrade" data-id="${u.id}" ${canBuy ? '' : 'disabled'}>
@@ -348,20 +382,20 @@ export class GameUI {
       html += `
         <div class="card-parchment-9slice">
           <div class="item-title-row">
-            <span class="item-title">Active Engineering: ${def.name} Lv ${s.activeResearch.targetLevel}</span>
+            <span class="item-title">Active: ${def.name} Lv ${s.activeResearch.targetLevel}</span>
             <span class="item-lv">${formatDuration(remSec)}</span>
           </div>
           <div class="bar-9slice" style="margin:6px 0;">
             <div class="bar-fill-wall" style="width:${pct}%"></div>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <span class="item-sub">Advances automatically even while offline!</span>
+            <span class="item-sub">Advances automatically even offline!</span>
             <button class="btn-crimson-9slice" style="font-size:11px;" data-action="boost-research">Speed Up (Ad)</button>
           </div>
         </div>
       `;
     } else {
-      html += `<div class="sub-toolbar"><span>Royal Armory Queue (Advances Offline)</span><span>Iron: <strong>${formatNum(s.iron)}</strong></span></div>`;
+      html += `<div class="sub-toolbar"><span>Royal Armory (14 Blueprints • Offline)</span><span>Iron: <strong>${formatNum(s.iron)}</strong></span></div>`;
     }
 
     for (const r of RESEARCH_DEFS) {
@@ -401,14 +435,14 @@ export class GameUI {
           <span class="item-lv">+${sealsPreview} Royal Seals</span>
         </div>
         <p class="item-sub narrative-justify" style="margin:4px 0 6px;">
-          Consolidate your siege experience into permanent Royal Seals and deploy to higher-bounty Stronghold Provinces. Resets tactical Gold & Fortress levels while keeping all Iron, Armory Research, Chronicles, and Royal Charters forever.
+          Consolidate your siege mastery into permanent Royal Seals and deploy across 8 sunlit Stronghold Provinces. Keeps all Iron, Armory Research, Chronicles, and 12 Royal Charters forever.
         </p>
         <button class="btn-crimson-9slice" style="width:100%;font-size:12px;" data-action="expand-prestige" ${sealsPreview > 0 ? '' : 'disabled'}>
           ${sealsPreview > 0 ? `Expand Campaign (+${sealsPreview} Royal Seals)` : 'Reach Wave 15 to Claim Royal Seals'}
         </button>
       </div>
 
-      <div class="section-heading">Stronghold Provinces</div>
+      <div class="section-heading">Stronghold Provinces (${s.unlockedProvinces} / ${PROVINCE_DEFS.length})</div>
       <div class="province-grid">
     `;
 
@@ -418,9 +452,9 @@ export class GameUI {
       html += `
         <div class="card-parchment-9slice prov-card">
           <img src="./assets/sprites/bg_${p.bgKey}.png" alt="${p.name}" class="prov-thumb" style="${unlocked ? '' : 'filter:grayscale(0.9) brightness(0.65);'}" />
-          <div class="item-title" style="font-size:12px;">${p.name}</div>
+          <div class="item-title" style="font-size:11.5px;">${p.name}</div>
           <div class="item-sub">Gold x${p.goldMult} • Iron x${p.ironMult}</div>
-          <button class="${active ? 'btn-iron-9slice' : 'btn-gold-9slice'}" style="font-size:10.5px;width:100%;" data-action="switch-province" data-index="${p.index}" ${unlocked && !active ? '' : 'disabled'}>
+          <button class="${active ? 'btn-iron-9slice' : 'btn-gold-9slice'}" style="font-size:10px;width:100%;" data-action="switch-province" data-index="${p.index}" ${unlocked && !active ? '' : 'disabled'}>
             ${active ? 'ACTIVE KEEP' : unlocked ? 'DEPLOY' : `Unlock W${p.unlockWaveReq}`}
           </button>
         </div>
@@ -460,14 +494,38 @@ export class GameUI {
     let html = `
       <div class="sub-toolbar">
         <div class="mult-group" style="width:100%;">
-          <button class="btn-mult ${this.chronicleSub === 'codex' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="codex">Siege Codex (${s.unlockedChronicles.length}/${CHRONICLE_ENTRIES.length})</button>
-          <button class="btn-mult ${this.chronicleSub === 'achievements' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="achievements">Achievements</button>
+          <button class="btn-mult ${this.chronicleSub === 'orders' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="orders">Orders</button>
+          <button class="btn-mult ${this.chronicleSub === 'codex' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="codex">Codex (${s.unlockedChronicles.length}/${CHRONICLE_ENTRIES.length})</button>
+          <button class="btn-mult ${this.chronicleSub === 'achievements' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="achievements">Feats (${s.claimedAchievements.length}/${ACHIEVEMENT_DEFS.length})</button>
           <button class="btn-mult ${this.chronicleSub === 'stats' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="stats">Stats</button>
         </div>
       </div>
     `;
 
-    if (this.chronicleSub === 'codex') {
+    if (this.chronicleSub === 'orders') {
+      html += `<div class="section-heading">Daily Siege Orders (Resets Daily)</div>`;
+      for (const ord of DAILY_ORDERS) {
+        const prog = this.ctrl.getDailyOrderProgress(ord.id);
+        const pct = Math.min(100, Math.round((prog.cur / prog.target) * 100));
+        html += `
+          <div class="card-parchment-9slice item-card">
+            <div class="item-icon-box"><img src="./assets/sprites/icon_scroll.png" alt="" /></div>
+            <div class="item-info">
+              <div class="item-title-row">
+                <span class="item-title">${ord.title}</span>
+                <span class="item-lv">${prog.cur} / ${prog.target}</span>
+              </div>
+              <div class="item-sub">${ord.description}</div>
+              <div class="milestone-mini"><div class="milestone-mini-fill" style="width:${pct}%"></div></div>
+            </div>
+            <button class="btn-gold-9slice item-buy-btn" data-action="claim-order" data-id="${ord.id}" ${prog.ready ? '' : 'disabled'}>
+              <span>${prog.claimed ? 'DONE' : prog.ready ? 'CLAIM' : 'ACTIVE'}</span>
+              <span class="item-buy-cost">+${ord.rewardIron}Ir${ord.rewardSeals > 0 ? ` +${ord.rewardSeals}S` : ''}</span>
+            </button>
+          </div>
+        `;
+      }
+    } else if (this.chronicleSub === 'codex') {
       html += `<div class="chronicle-grid">`;
       for (const entry of CHRONICLE_ENTRIES) {
         const unlocked = s.unlockedChronicles.includes(entry.id);
@@ -487,7 +545,7 @@ export class GameUI {
         html += `
           <div class="card-parchment-9slice chronicle-card">
             <img src="${imgSrc}" alt="${entry.title}" class="chronicle-art ${unlocked ? '' : 'locked'}" style="${artStyle}" />
-            <div class="item-title" style="font-size:11.5px;">${unlocked ? entry.title : 'Undiscovered'}</div>
+            <div class="item-title" style="font-size:11px;">${unlocked ? entry.title : 'Undiscovered'}</div>
             <div class="chronicle-lore">${unlocked ? entry.lore : entry.unlockConditionLabel}</div>
           </div>
         `;
@@ -522,9 +580,11 @@ export class GameUI {
           <div class="stat-box"><span>Highest Wave</span><strong>Wave ${s.stats.highestWave}</strong></div>
           <div class="stat-box"><span>Invaders Repelled</span><strong>${formatNum(s.stats.totalKills)}</strong></div>
           <div class="stat-box"><span>Bosses Destroyed</span><strong>${s.stats.bossesDefeated}</strong></div>
+          <div class="stat-box"><span>Bosses Staggered</span><strong>${s.stats.bossesStaggered}</strong></div>
+          <div class="stat-box"><span>Boulders Intercepted</span><strong>${s.stats.bouldersIntercepted}</strong></div>
           <div class="stat-box"><span>Total Gold Minted</span><strong>${formatNum(s.stats.totalGoldEarned)}</strong></div>
           <div class="stat-box"><span>Supply Carts Claimed</span><strong>${s.stats.supplyCartsClaimed}</strong></div>
-          <div class="stat-box"><span>Tactical Commands</span><strong>${s.stats.tacticalsUsed}</strong></div>
+          <div class="stat-box"><span>Daily Orders Completed</span><strong>${s.stats.ordersCompleted}</strong></div>
           <div class="stat-box"><span>Armory Blueprints</span><strong>${s.stats.researchCompleted}</strong></div>
           <div class="stat-box"><span>Campaign Expansions</span><strong>${s.stats.prestigesCompleted}</strong></div>
         </div>
@@ -534,7 +594,7 @@ export class GameUI {
   }
 
   // =========================================================================
-  // MODALS: Onboarding, Daily Rewards, Offline Treasury, Boss Chest, Settings, Store
+  // MODALS
   // =========================================================================
 
   private openModal(html: string): void {
@@ -556,18 +616,18 @@ export class GameUI {
   public openOnboardingModal(step = 0): void {
     const steps = [
       {
-        title: '1. Defend Your Stronghold',
-        body: 'Invading columns march relentlessly down the valley road toward Iron Keep. Invest Gold in the Fortress dock to reinforce your walls, evolve your Wooden Palisade into a Grand Citadel, and raise archers, ballistas, and counterweight trebuchets.',
+        title: '1. Defend & Evolve Iron Keep',
+        body: 'Invading warbands march down the valley road toward your gates. Spend Gold in the Fortress dock across 14 tactical defenses to evolve your Wooden Palisade into a Stone Bastion, Grand Citadel, and Royal Imperial Keep.',
         img: './assets/sprites/fortress_tier2.png',
       },
       {
-        title: '2. Command the Battlefield',
-        body: 'Tap directly on passing Supply Carts for instant Gold and Iron coffers, or tap the battlefield to loose manual focus arrows. Unleash Arrow Storm, Trebuchet Barrage, and Knight Charge when towering Boss Siege Engines arrive every 10 waves.',
+        title: '2. Rally, Counter & Intercept',
+        body: 'Tap Supply Carts for Gold & Iron, tap incoming Catapult Boulders to shoot them out of the sky, and charge the Sunlit Rally Meter for 2x Gold! Unleash 6 Tactical Commands to stagger charging Boss Siege Engines for 2x damage.',
         img: './assets/sprites/boss_war_ram.png',
       },
       {
-        title: '3. Engineering & Provinces',
-        body: 'Invest Iron Ingots in the Armory Lab for permanent siege engineering upgrades that continue researching even while you are offline. Expand across four sunlit Stronghold Provinces to earn permanent Royal Charters!',
+        title: '3. Armory Lab & 8 Provinces',
+        body: 'Invest Iron in 14 offline-advancing Armory blueprints, complete Daily Siege Orders, and expand your campaign across 8 sunlit Stronghold Provinces to earn permanent Royal Charters.',
         img: './assets/sprites/icon_seal.png',
       },
     ];
@@ -638,9 +698,7 @@ export class GameUI {
       </div>
     `);
     this.elModalCard.querySelector('#btn-claim-daily')?.addEventListener('click', () => {
-      if (this.ctrl.claimDailyReward()) {
-        this.closeModal();
-      }
+      if (this.ctrl.claimDailyReward()) this.closeModal();
     });
   }
 
@@ -651,7 +709,7 @@ export class GameUI {
         <button class="modal-close">X</button>
       </div>
       <p class="modal-body-text">
-        While you were away for <strong>${formatDuration(report.elapsedSec)}</strong> (counted up to ${formatDuration(report.cappedSec)}), your castle stewards and battlements held the line and gathered tribute for your return.
+        While you were away for <strong>${formatDuration(report.elapsedSec)}</strong> (counted up to ${formatDuration(report.cappedSec)}), your castle stewards held the line and gathered tribute for your return.
       </p>
       <div class="stat-grid">
         <div class="stat-box"><span>Gold Collected</span><strong>+${formatNum(report.goldEarned)}</strong></div>
@@ -723,7 +781,7 @@ export class GameUI {
         <button class="modal-close">X</button>
       </div>
       <p class="modal-body-text">
-        Claim <strong>+${seals} Royal Seals</strong> and begin a fresh fortified campaign in <strong>${nextProv.name}</strong> (Gold x${nextProv.goldMult}, Iron x${nextProv.ironMult}). Your Iron Ingots, Armory Lab research, Chronicles, and Royal Charters remain permanently yours.
+        Claim <strong>+${seals} Royal Seals</strong> and begin a fresh fortified campaign in <strong>${nextProv.name}</strong> (Gold x${nextProv.goldMult}, Iron x${nextProv.ironMult}). Your Iron Ingots, Armory Lab research, Chronicles, and 12 Royal Charters remain permanently yours.
       </p>
       <div class="modal-btn-row">
         <button class="btn-iron-9slice modal-close" style="width:auto;height:auto;">Cancel</button>
@@ -749,7 +807,7 @@ export class GameUI {
           <span class="item-lv">USD 4.99</span>
         </div>
         <p class="modal-body-text" style="margin:6px 0 8px;">
-          Permanently removes all bottom banner and between-boss interstitial advertisements across every Stronghold Province while preserving optional voluntary Rewarded Ad bonuses. One-time fair purchase with zero gambling or lootboxes.
+          Permanently removes all bottom banner and between-boss interstitial advertisements across all 8 Stronghold Provinces while preserving optional voluntary Rewarded Ad bonuses. Fair one-time purchase with zero gambling or lootboxes.
         </p>
         <div class="modal-btn-row">
           <button id="iap-buy" class="btn-gold-9slice" ${owned ? 'disabled' : ''}>
@@ -819,9 +877,9 @@ export class GameUI {
       <div class="f7-about-box">
         <img src="./assets/brand/f7_mark.svg" alt="F7 Developer" class="f7-about-mark" />
         <div>
-          <strong style="font-family:var(--font-display);font-size:13px;">Iron Keep: Siege Idle v1.0.0</strong>
+          <strong style="font-family:var(--font-display);font-size:13px;">Iron Keep: Siege Idle v2.0.0</strong>
           <p class="modal-body-text" style="font-size:11px;margin-top:3px;">
-            Crafted by F7 Developer. A grounded historical medieval fortress idle game designed with clean sunlit artistry, non-musical outdoor soundscapes, and fair progression without lootboxes.
+            Crafted by F7 Developer. A grounded historical medieval fortress idle game featuring 8 sunlit provinces, 14 siege defenses, 14 engineering blueprints, non-musical outdoor soundscapes, and fair play without lootboxes.
           </p>
         </div>
       </div>

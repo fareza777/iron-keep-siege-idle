@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "style": "High-Craft 2D Hand-Painted Historical Medieval (Sunlit Daylight Light Mode)",
+  "version": "2.0.0",
+  "style": "High-Craft 2D Hand-Painted Historical Medieval (Sunlit Daylight Light Mode + Forged Iron Dark Mode)",
   "gui9Slice": {
     "panelStone": { "path": "assets/ui/panel_stone_9slice.png", "width": 256, "height": 256, "slice": 34 },
     "panelParchment": { "path": "assets/ui/panel_parchment_9slice.png", "width": 256, "height": 256, "slice": 30 },
@@ -10,13 +10,19 @@
     "btnCrimson": { "path": "assets/ui/btn_shield_crimson_9slice.png", "width": 256, "height": 128, "slice": 28 },
     "barFrame": { "path": "assets/ui/bar_frame_9slice.png", "width": 256, "height": 64, "slice": 18 },
     "tabActive": { "path": "assets/ui/tab_banner_active.png", "width": 192, "height": 96, "slice": 24 },
-    "tabIdle": { "path": "assets/ui/tab_banner_idle.png", "width": 192, "height": 96, "slice": 24 }
+    "tabIdle": { "path": "assets/ui/tab_banner_idle.png", "width": 192, "height": 96, "slice": 24 },
+    "tabDarkActive": { "path": "assets/ui/tab_banner_dark_active.png", "width": 192, "height": 96, "slice": 24 },
+    "tabDarkIdle": { "path": "assets/ui/tab_banner_dark_idle.png", "width": 192, "height": 96, "slice": 24 }
   },
   "backgrounds": {
     "green_valley": "assets/sprites/bg_green_valley.png",
     "coastal_fort": "assets/sprites/bg_coastal_fort.png",
     "mountain_pass": "assets/sprites/bg_mountain_pass.png",
-    "desert_citadel": "assets/sprites/bg_desert_citadel.png"
+    "desert_citadel": "assets/sprites/bg_desert_citadel.png",
+    "autumn_ford": "assets/sprites/bg_autumn_ford.png",
+    "frostpeak": "assets/sprites/bg_frostpeak.png",
+    "redstone_canyon": "assets/sprites/bg_redstone_canyon.png",
+    "imperial_crown": "assets/sprites/bg_imperial_crown.png"
   },
   "fortress": {
     "tier1": "assets/sprites/fortress_tier1.png",
@@ -25,6 +31,7 @@
   },
   "defenses": {
     "trebuchet": "assets/sprites/weapon_trebuchet.png",
+    "treb_platform": "assets/sprites/prop_treb_platform.png",
     "ballista": "assets/sprites/weapon_ballista.png",
     "oil_cauldron": "assets/sprites/weapon_oil.png",
     "supply_cart": "assets/sprites/prop_supply_cart.png"
@@ -49,7 +56,13 @@
     "bow": "assets/sprites/icon_bow.png",
     "trebuchet": "assets/sprites/icon_trebuchet.png",
     "knight": "assets/sprites/icon_knight.png",
-    "gear": "assets/sprites/icon_gear.png"
+    "gear": "assets/sprites/icon_gear.png",
+    "spear": "assets/sprites/icon_spear.png",
+    "mortar": "assets/sprites/icon_mortar.png",
+    "anvil": "assets/sprites/icon_anvil.png",
+    "banner": "assets/sprites/icon_banner.png",
+    "scroll": "assets/sprites/icon_scroll.png",
+    "watchtower": "assets/sprites/icon_watchtower.png"
   },
   "brand": {
     "gameLogo": "assets/sprites/game_logo.png",

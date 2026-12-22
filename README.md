@@ -3,16 +3,16 @@
 A high-craft, full-animation 2D portrait medieval fortress siege idle game built for **Android (Google Play APK & AAB)** and **Web/HTML5** by **F7 Developer**.
 
 ## Highlights
-- **Living 60 FPS Medieval Diorama (Top 54%):** Left-anchored stronghold evolving from **Wooden Palisade -> Stone Bastion -> Grand Multi-Tower Citadel**, defended by animated battlement Archers, armored Gate Knights, swivel Ballistas, Counterweight Trebuchets, and Boiling Oil Cauldrons against waves of Footmen, Heavy Shield Bearers, Battering Rams, and Boss Siege Engines (Ironclad War Ram, Towering Siege Belfry, Warlord Heavy Catapult) every 10 waves.
+- **Living 60 FPS Medieval Diorama (Top 53%):** Left-anchored stronghold evolving across 4 tiers (**Wooden Palisade → Stone Bastion → Grand Multi-Tower Citadel → Royal Imperial Keep**), with a **grounded Courtyard Trebuchet Platform** (`prop_treb_platform.png`), animated battlement Archers, Gate Knights, Rampart Halberdiers, Ballistas, Boiling Oil Cauldrons, Fire-Arrow Watchtowers, Mangonels, Stone Bombards, and Citadel Champions repelling Footmen, Heavy Shield Bearers, Battering Rams, and interactive Boss Siege Engines (*Wind-Up Stagger*, *Mid-Air Boulder Interception*, *Siege Belfry Reinforcements*) every 10 waves.
 - **Custom Art & 9-Slice GUI Pipeline:**
-  - **Blender 5.3 Headless Bake** (`scripts/bake_medieval_gui.py`): Orthographic 9-slice carved sunlit limestone, warm oak-parchment, forged dark-iron panels, beveled gold/iron/crimson shield buttons, progress bar bezels, and heraldic dock tabs.
-  - **Nano Banana Hand-Painted Sprites** (`scripts/process_sprites.py`): Grounded non-magic historical medieval sunlit valley & province backdrops, fortress evolution tiers, modular siege engines, 4-frame connected-component normalized unit/enemy animation sheets, boss siege engines, and heraldic stat icons.
-- **Multi-Layered Idle Progression:**
-  - **Fortress Tree** with `x1 / x10 / MAX` buying and `2x–5x` milestone spikes at Lv 10 / 25 / 50 / 100 / 150 / 200.
-  - **Active On-Screen Mini-Events:** Tap passing Supply Carts for Gold & Iron bursts; trigger manual Tactical Commands (*Arrow Storm*, *Trebuchet Barrage*, *Knight Charge*); unlockable `1x / 2x / 3x` speed.
-  - **Royal Armory Engineering Lab:** Time-based Iron research queue that advances even offline.
-  - **Campaign Expansion Prestige:** Unlock 4 sunlit Stronghold Provinces (*Green Valley Keep*, *Azure Coastal Fort*, *Highland Mountain Pass*, *Sunstone Desert Citadel*) and permanent Royal Charters (zero paid gacha/gambling, zero magic/occult).
-  - **Siege Chronicles Codex**, 12 Achievements, and 7-Day Daily Rewards.
+  - **Blender 5.3 Headless Bake** (`scripts/bake_medieval_gui.py`, `scripts/bake_expansion_assets.py`): Orthographic 9-slice carved sunlit limestone, warm oak-parchment, forged dark-iron panels, Light & Dark Mode heraldic dock tabs, beveled gold/iron/crimson shield buttons, progress bar bezels, grounded Trebuchet timber/stone courtyard platform, and 3D heraldic icons.
+  - **Nano Banana Hand-Painted Sprites** (`scripts/process_sprites.py`, `scripts/generate_expansion_provinces.py`): 8 sunlit historical medieval province backdrops, fortress evolution tiers, modular siege weapons, connected-component normalized 4-frame unit/enemy animation sheets, boss siege engines, and adaptive Android launcher icons.
+- **2x Multi-Layered Idle Progression (v2.0.0):**
+  - **14 Fortress & Garrison Defenses** with tactical counter tags, `x1 / x10 / MAX` buying, and `2x–5x` milestone spikes.
+  - **6 Manual Tactical Commands** (*Arrow Storm*, *Trebuchet Barrage*, *Knight Charge*, *Boiling Deluge*, *Steel Ballista Line*, *Sunlit War Horn*) + **Sunlit Rally Meter** (+50% attack speed & 2x Gold) + **Challenge Boss** farm loop toggle.
+  - **14 Royal Armory Engineering Blueprints** advancing automatically even offline (`1x / 2x / 3x` speed, Auto-Repair Masons, Reinforced Portcullis, Composite Longbows, Counterweight Pulleys, Serrated Broadheads, Garrison Stonewrights, Royal Cartographers, etc.).
+  - **8 Sunlit Stronghold Provinces** & **12 Permanent Royal Charters** (zero paid gacha/gambling, zero magic/occult).
+  - **Daily Siege Orders**, **22 Illustrated Siege Chronicles Codex Entries**, **24 Achievements**, and **7-Day Daily Rewards**.
 - **Clean Historical Audio:** Outdoor wind ambience & procedural medieval combat/UI SFX (bowstrings, steel clashes, boulder impacts, coin clinks) with zero instrumental BGM and separate volume/mute controls.
 - **F7 Developer Standards:**
   - Default English & **Light Mode** default + Light/Dark Theme Settings, justified narrative text, minimal scrolling.

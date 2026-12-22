@@ -1,9 +1,12 @@
 import { audio } from '../game/audio';
 import {
+  getBossDamageMult,
   getCritChance,
+  getCritMult,
   getFortressTier,
   getIronMult,
   getMaxWallHp,
+  getWallDamageReduction,
   getWallRegenPerSec,
   getWaveEnemyDps,
   getWaveEnemyGold,
@@ -39,10 +42,19 @@ interface EnemyEntity {
   goldValue: number;
   ironChance: number;
   state: 'march' | 'attack';
+  // Tactical status effects & Boss mechanics
+  burnTimer: number;
+  burnDps: number;
+  weakenTimer: number; // Boiling Oil / Deluge: -25% to -35% enemy DPS
+  slowTimer: number; // Trebuchet stagger slow
+  bossWindupTimer: number; // > 0 when Ironclad War Ram is charging a heavy blow!
+  bossSpecialCd: number;
+  staggerTimer: number; // > 0 when staggered: immobilized & takes 2x damage!
 }
 
 interface AllyKnight {
   active: boolean;
+  elite: boolean;
   x: number;
   y: number;
   homeX: number;
@@ -53,7 +65,7 @@ interface AllyKnight {
 
 interface Projectile {
   active: boolean;
-  kind: 'arrow' | 'bolt' | 'boulder' | 'enemy_boulder';
+  kind: 'arrow' | 'fire_arrow' | 'bolt' | 'boulder' | 'stone_cluster' | 'bombard' | 'enemy_boulder';
   x: number;
   y: number;
   vx: number;
@@ -66,6 +78,16 @@ interface Projectile {
   rot: number;
   trail: Array<{ x: number; y: number }>;
   hitIds: Set<number>;
+}
+
+interface StuckArrow {
+  active: boolean;
+  x: number;
+  y: number;
+  rot: number;
+  life: number;
+  maxLife: number;
+  flaming: boolean;
 }
 
 interface Particle {
@@ -81,7 +103,6 @@ interface Particle {
   maxLife: number;
   rot: number;
   vrot: number;
-  // For arcing coins to HUD
   startX?: number;
   startY?: number;
   ctrlX?: number;
@@ -119,13 +140,23 @@ interface Cloud {
   alpha: number;
 }
 
+interface Bird {
+  x: number;
+  y: number;
+  speed: number;
+  flapPhase: number;
+  scale: number;
+}
+
 export interface BattleCallbacks {
   onKill: (enemyKind: EnemyKind, isBoss: boolean, gold: number, iron: number) => void;
   onWaveClear: (clearedWave: number, wasBoss: boolean) => void;
-  onWallDestroyed: (wave: number) => void;
+  onWallDestroyed: (wave: number, wasBoss: boolean) => void;
   onSupplyCartClaimed: (gold: number, iron: number) => void;
   onBossSpawn: (bossName: string, bossKind: EnemyKind) => void;
   onChronicleEncounter: (chronicleId: string) => void;
+  onBoulderIntercepted: (goldBonus: number) => void;
+  onBossStaggered: () => void;
 }
 
 export interface WaveSnapshot {
@@ -136,7 +167,10 @@ export interface WaveSnapshot {
   isBossWave: boolean;
   bossName: string | null;
   bossHpPct: number;
+  bossAlert: string | null;
   supplyCartActive: boolean;
+  rallyPct: number;
+  rallyActiveSec: number;
 }
 
 export class SiegeBattleEngine {
@@ -150,12 +184,11 @@ export class SiegeBattleEngine {
   private height = 420;
   private dpr = 1;
 
-  // Layout anchors computed from canvas size
-  private wallX = 112; // Right collision face of fortress wall
+  private wallX = 122;
   private roadYMin = 295;
   private roadYMax = 355;
 
-  // Wave spawner state
+  // Wave state
   private waveTotal = 8;
   private waveSpawned = 0;
   private waveKills = 0;
@@ -164,33 +197,45 @@ export class SiegeBattleEngine {
   private isBossWave = false;
   private activeBossName: string | null = null;
 
-  // Defense fire timers & visual animations
+  // Defense fire timers
   private archerTimer = 0.35;
   private archerAnimTime = 0;
   private ballistaTimer = 1.1;
   private ballistaRecoil = 0;
+  private pikeTimer = 1.0;
   private trebuchetTimer = 2.0;
   private trebuchetRecoil = 0;
-  private oilTimer = 3.2;
+  private oilTimer = 3.0;
   private oilPourAnim = 0;
+  private fireArcherTimer = 1.4;
+  private mangonelTimer = 2.2;
+  private mortarTimer = 3.2;
 
-  // Supply cart timer
-  private supplyTimer = 18;
+  // Supply cart
+  private supplyTimer = 16;
   private supplyCart: SupplyCart = { active: false, x: 0, y: 0, vx: -36, bobPhase: 0, goldReward: 0, ironReward: 0 };
+
+  // Garrison Sunlit Rally Meter (0..100)
+  private rallyMeter = 0;
+  private rallyActiveSec = 0;
 
   // Environment & juice
   private time = 0;
+  private hitStopTimer = 0;
   private shakeTimer = 0;
   private shakeIntensity = 0;
   private wallHitFlash = 0;
   private bannerPhase = 0;
   private regrowFlash = 0;
+  private evolutionFlash = 0;
   private clouds: Cloud[] = [];
+  private birds: Bird[] = [];
 
-  // Object pools (zero GC hitching at 60 FPS!)
+  // Pools
   private enemies: EnemyEntity[] = [];
   private knights: AllyKnight[] = [];
   private projectiles: Projectile[] = [];
+  private stuckArrows: StuckArrow[] = [];
   private particles: Particle[] = [];
   private texts: FloatingText[] = [];
   private enemyIdCounter = 0;
@@ -206,7 +251,7 @@ export class SiegeBattleEngine {
     this.cb = cb;
 
     this.initPools();
-    this.initClouds();
+    this.initSkyLife();
     this.resize();
     this.setupWave(state.wave);
   }
@@ -216,7 +261,7 @@ export class SiegeBattleEngine {
   }
 
   private initPools(): void {
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 48; i++) {
       this.enemies.push({
         active: false,
         kind: 'footman',
@@ -239,11 +284,19 @@ export class SiegeBattleEngine {
         goldValue: 5,
         ironChance: 0.25,
         state: 'march',
+        burnTimer: 0,
+        burnDps: 0,
+        weakenTimer: 0,
+        slowTimer: 0,
+        bossWindupTimer: 0,
+        bossSpecialCd: 5,
+        staggerTimer: 0,
       });
     }
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       this.knights.push({
         active: false,
+        elite: false,
         x: 132,
         y: 320,
         homeX: 132 + i * 16,
@@ -252,7 +305,7 @@ export class SiegeBattleEngine {
         chargeBoost: 0,
       });
     }
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 120; i++) {
       this.projectiles.push({
         active: false,
         kind: 'arrow',
@@ -270,7 +323,10 @@ export class SiegeBattleEngine {
         hitIds: new Set(),
       });
     }
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < 30; i++) {
+      this.stuckArrows.push({ active: false, x: 0, y: 0, rot: 0, life: 0, maxLife: 3.5, flaming: false });
+    }
+    for (let i = 0; i < 190; i++) {
       this.particles.push({
         active: false,
         kind: 'spark',
@@ -286,7 +342,7 @@ export class SiegeBattleEngine {
         vrot: 0,
       });
     }
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 55; i++) {
       this.texts.push({
         active: false,
         text: '',
@@ -301,18 +357,23 @@ export class SiegeBattleEngine {
     }
   }
 
-  private initClouds(): void {
+  private initSkyLife(): void {
     this.clouds = [
-      { x: 40, y: 52, w: 96, h: 28, speed: 6.5, alpha: 0.35 },
-      { x: 210, y: 36, w: 120, h: 34, speed: 4.5, alpha: 0.3 },
-      { x: 350, y: 68, w: 84, h: 24, speed: 8.0, alpha: 0.28 },
+      { x: 40, y: 52, w: 96, h: 28, speed: 6.5, alpha: 0.34 },
+      { x: 210, y: 36, w: 120, h: 34, speed: 4.5, alpha: 0.28 },
+      { x: 350, y: 68, w: 84, h: 24, speed: 8.0, alpha: 0.26 },
+    ];
+    this.birds = [
+      { x: 90, y: 88, speed: 24, flapPhase: 0.2, scale: 1.0 },
+      { x: 112, y: 98, speed: 22, flapPhase: 1.4, scale: 0.85 },
+      { x: 280, y: 74, speed: 19, flapPhase: 2.6, scale: 0.75 },
     ];
   }
 
   public resize(): void {
     const rect = this.canvas.parentElement?.getBoundingClientRect();
     const w = Math.max(300, Math.floor(rect?.width || window.innerWidth));
-    const h = Math.max(240, Math.floor(rect?.height || window.innerHeight * 0.56));
+    const h = Math.max(240, Math.floor(rect?.height || window.innerHeight * 0.54));
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.width = w;
     this.height = h;
@@ -320,13 +381,12 @@ export class SiegeBattleEngine {
     this.canvas.height = Math.floor(h * this.dpr);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    this.wallX = Math.round(w * 0.33);
-    this.roadYMin = Math.round(h * 0.72);
-    this.roadYMax = Math.round(h * 0.84);
+    this.wallX = Math.round(w * 0.35);
+    this.roadYMin = Math.round(h * 0.71);
+    this.roadYMax = Math.round(h * 0.83);
   }
 
   public setupWave(wave: number): void {
-    // Clear existing enemies & projectiles cleanly
     for (const e of this.enemies) e.active = false;
     for (const p of this.projectiles) p.active = false;
 
@@ -363,7 +423,7 @@ export class SiegeBattleEngine {
     this.cb.onBossSpawn(name, kind);
   }
 
-  private spawnEnemy(kind: EnemyKind, hpMult = 1, dmgMult = 1, isBoss = false): void {
+  private spawnEnemy(kind: EnemyKind, hpMult = 1, dmgMult = 1, isBoss = false, spawnXOverride?: number): void {
     const slot = this.enemies.find((e) => !e.active);
     if (!slot) return;
 
@@ -421,8 +481,8 @@ export class SiegeBattleEngine {
       speed = 15;
       ew = 146;
       eh = 124;
-      range = Math.round(this.width * 0.36); // Bombard from mid-field!
-      attackInterval = 2.6;
+      range = Math.round(this.width * 0.36);
+      attackInterval = 2.5;
       goldMult = 13.0;
       ironChance = 1.0;
     } else {
@@ -433,7 +493,7 @@ export class SiegeBattleEngine {
     slot.active = true;
     slot.kind = kind;
     slot.isBoss = isBoss;
-    slot.x = this.width + ew * 0.45 + Math.random() * 18;
+    slot.x = spawnXOverride ?? this.width + ew * 0.45 + Math.random() * 18;
     slot.y = laneY;
     slot.laneY = laneY;
     slot.hp = hp;
@@ -451,53 +511,136 @@ export class SiegeBattleEngine {
     slot.goldValue = getWaveEnemyGold(w, this.state, goldMult);
     slot.ironChance = ironChance;
     slot.state = 'march';
+    slot.burnTimer = 0;
+    slot.burnDps = 0;
+    slot.weakenTimer = 0;
+    slot.slowTimer = 0;
+    slot.bossWindupTimer = 0;
+    slot.bossSpecialCd = 4.5;
+    slot.staggerTimer = 0;
     this.enemyIdMap.set(slot, ++this.enemyIdCounter);
+  }
+
+  public addRallyCharge(amount: number): void {
+    if (this.rallyActiveSec > 0) return;
+    const bonus = 1 + this.state.researchLevels.siege_logistics * 0.2;
+    this.rallyMeter = Math.min(100, this.rallyMeter + amount * bonus);
+    if (this.rallyMeter >= 100) {
+      this.activateSunlitRally();
+    }
+  }
+
+  public activateSunlitRally(durationOverride?: number): void {
+    const dur = durationOverride ?? 12 + this.state.researchLevels.siege_logistics * 2;
+    this.rallyMeter = 0;
+    this.rallyActiveSec = Math.max(this.rallyActiveSec, dur);
+    audio.playBossHorn();
+    this.addFloatText('SUNLIT RALLY! +50% SPD & 2x GOLD', this.width * 0.5, this.height * 0.30, '#ffe066', 1.32);
+    this.addShake(0.25, 3);
+  }
+
+  public triggerEvolutionCelebration(tierName: string): void {
+    this.evolutionFlash = 1.0;
+    this.addShake(0.4, 5);
+    audio.playUpgrade();
+    for (let i = 0; i < 24; i++) {
+      this.spawnParticle('dust', this.wallX - 40 + (Math.random() - 0.5) * 90, this.roadYMax - Math.random() * 110, (Math.random() - 0.5) * 75, -35 - Math.random() * 65, 6 + Math.random() * 5, i % 2 === 0 ? '#f6d880' : '#e0d2b6', 0.85);
+    }
+    this.addFloatText(`EVOLVED: ${tierName.toUpperCase()}!`, this.width * 0.5, this.height * 0.28, '#ffe066', 1.35);
+  }
+
+  private tryStaggerWindupBoss(): boolean {
+    let staggered = false;
+    for (const e of this.enemies) {
+      if (e.active && e.isBoss && e.bossWindupTimer > 0) {
+        e.bossWindupTimer = 0;
+        e.staggerTimer = 4.5;
+        e.knockbackVx = 42;
+        staggered = true;
+        this.addFloatText('BOSS STAGGERED! 2x DMG!', e.x, e.y - e.height - 14, '#7ef7a8', 1.35);
+        this.cb.onBossStaggered();
+      }
+    }
+    return staggered;
   }
 
   public triggerTactical(id: TacticalId): void {
     const critChance = getCritChance(this.state);
+    const critMult = getCritMult(this.state);
+    const trebOrigin = this.getTrebuchetLaunchPos();
+
     if (id === 'arrow_storm') {
-      const dmg = Math.max(18, getWeaponDamage('archers', this.state) * 2.2);
-      for (let i = 0; i < 24; i++) {
+      const dmg = Math.max(18, getWeaponDamage('archers', this.state) * 2.3);
+      for (let i = 0; i < 26; i++) {
         const startX = this.wallX - 28 + (Math.random() - 0.5) * 32;
-        const startY = this.roadYMin - 90 - Math.random() * 55;
+        const startY = this.roadYMax - 95 - Math.random() * 35;
         const targetX = this.wallX + 36 + Math.random() * (this.width - this.wallX - 46);
         const targetY = this.roadYMin + Math.random() * (this.roadYMax - this.roadYMin);
-        this.launchArcProjectile('arrow', startX, startY, targetX, targetY, 0.55 + Math.random() * 0.45, dmg, Math.random() < critChance + 0.15, 1, 0);
+        const isCrit = Math.random() < critChance + 0.18;
+        this.launchArcProjectile('arrow', startX, startY, targetX, targetY, 0.52 + Math.random() * 0.42, isCrit ? dmg * critMult : dmg, isCrit, 1, 0);
       }
       audio.playArrow();
       this.addFloatText('ARROW STORM!', this.width * 0.52, this.height * 0.34, '#ffec99', 1.35);
       this.addShake(0.25, 3);
     } else if (id === 'trebuchet_barrage') {
-      const baseDmg = Math.max(getWeaponDamage('trebuchet', this.state), getWeaponDamage('archers', this.state) * 4.5);
-      const dmg = baseDmg * 2.8;
+      this.tryStaggerWindupBoss();
+      const baseDmg = Math.max(getWeaponDamage('trebuchet', this.state), getWeaponDamage('archers', this.state) * 4.6);
+      const dmg = baseDmg * 2.9;
       for (let i = 0; i < 5; i++) {
-        const targetX = this.wallX + 75 + i * ((this.width - this.wallX - 110) / 4.5);
+        const targetX = this.wallX + 72 + i * ((this.width - this.wallX - 105) / 4.5);
         const targetY = (this.roadYMin + this.roadYMax) * 0.5 + (Math.random() - 0.5) * 24;
-        this.launchArcProjectile('boulder', this.wallX - 55, this.roadYMin - 115, targetX, targetY, 0.72 + i * 0.14, dmg, true, 1, 88);
+        this.launchArcProjectile('boulder', trebOrigin.x, trebOrigin.y, targetX, targetY, 0.72 + i * 0.14, dmg, true, 1, 90);
       }
       this.trebuchetRecoil = 1.0;
       audio.playBoulderImpact();
       this.addFloatText('TREBUCHET BARRAGE!', this.width * 0.52, this.height * 0.32, '#ffb347', 1.35);
       this.addShake(0.45, 6);
     } else if (id === 'knight_charge') {
-      // Knockback all enemies + heavy cleave + heal 18% wall HP
-      const dmg = Math.max(getWeaponDamage('knights', this.state) * 3.2, getWeaponDamage('archers', this.state) * 3.8);
+      this.tryStaggerWindupBoss();
+      const dmg = Math.max(getWeaponDamage('knights', this.state) * 3.4, getWeaponDamage('archers', this.state) * 3.8);
       for (const e of this.enemies) {
         if (!e.active) continue;
         this.damageEnemy(e, dmg, true);
-        e.knockbackVx = e.isBoss ? 52 : 145;
+        e.knockbackVx = e.isBoss ? 56 : 150;
       }
       for (const k of this.knights) {
-        if (k.active) k.chargeBoost = 2.6;
+        if (k.active) k.chargeBoost = 2.8;
       }
       const maxHp = getMaxWallHp(this.state);
       this.state.wallHp = Math.min(maxHp, this.state.wallHp + maxHp * 0.18);
-      this.regrowFlash = 0.6;
+      this.regrowFlash = 0.65;
       audio.playSteelClash();
       this.addFloatText('KNIGHT CHARGE! +18% WALL', this.width * 0.48, this.height * 0.34, '#88e5ff', 1.25);
       this.addShake(0.3, 4);
+    } else if (id === 'boiling_deluge') {
+      const dmg = Math.max(getWeaponDamage('boiling_oil', this.state) * 2.4, getWeaponDamage('archers', this.state) * 3.6);
+      for (const e of this.enemies) {
+        if (!e.active) continue;
+        this.damageEnemy(e, dmg, false);
+        e.weakenTimer = Math.max(e.weakenTimer, 6.0);
+        e.slowTimer = Math.max(e.slowTimer, 4.0);
+      }
+      this.oilPourAnim = 1.2;
+      audio.playOilSizzle();
+      for (let i = 0; i < 28; i++) {
+        this.spawnParticle('oil', this.wallX + 12 + Math.random() * 140, this.roadYMin + Math.random() * 48, (Math.random() - 0.5) * 50, -35 - Math.random() * 60, 5 + Math.random() * 4, i % 2 === 0 ? '#ff9922' : '#4a2b10', 0.72);
+      }
+      this.addFloatText('BOILING DELUGE! -35% ENEMY DMG', this.width * 0.52, this.height * 0.34, '#ffae42', 1.22);
+    } else if (id === 'steel_volley') {
+      const dmg = Math.max(getWeaponDamage('ballista', this.state) * 2.6, getWeaponDamage('archers', this.state) * 4.0);
+      for (let i = 0; i < 8; i++) {
+        const sy = this.roadYMin - 44 + (i % 4) * 14;
+        const ty = this.roadYMin + (i % 4) * 15;
+        this.launchLinearBolt(this.wallX - 18, sy, this.width, ty, dmg, true, 5);
+      }
+      this.ballistaRecoil = 1.0;
+      audio.playBallista();
+      this.addFloatText('STEEL BALLISTA LINE!', this.width * 0.52, this.height * 0.34, '#d0ebff', 1.3);
+      this.addShake(0.25, 3.5);
+    } else if (id === 'war_horn_rally') {
+      this.activateSunlitRally(10 + this.state.researchLevels.siege_logistics * 2);
     }
+    this.addRallyCharge(14);
   }
 
   public triggerWallRepairBurst(): void {
@@ -513,7 +656,24 @@ export class SiegeBattleEngine {
     const x = clientX - rect.left;
     const y = clientY - rect.top;
 
-    // 1. Check Supply Cart hit
+    // 1. Tap incoming enemy Catapult Boulder in mid-air to intercept it!
+    for (const p of this.projectiles) {
+      if (p.active && p.kind === 'enemy_boulder') {
+        if (Math.hypot(p.x - x, p.y - y) < 38) {
+          p.active = false;
+          this.spawnExplosion(p.x, p.y, false);
+          audio.playSteelClash();
+          const goldBonus = getWaveEnemyGold(this.state.wave, this.state, 3.0);
+          this.spawnCoinBurst(p.x, p.y, 6);
+          this.addFloatText(`INTERCEPTED! +${formatNum(goldBonus)}g`, p.x, p.y - 16, '#8ce99a', 1.22);
+          this.addRallyCharge(22);
+          this.cb.onBoulderIntercepted(goldBonus);
+          return true;
+        }
+      }
+    }
+
+    // 2. Check Supply Cart hit
     if (this.supplyCart.active) {
       const dx = x - this.supplyCart.x;
       const dy = y - (this.supplyCart.y - 26);
@@ -524,61 +684,75 @@ export class SiegeBattleEngine {
         this.spawnCoinBurst(this.supplyCart.x, this.supplyCart.y - 26, 9);
         this.addFloatText(`+${formatNum(g)}g  +${ir} Iron`, this.supplyCart.x, this.supplyCart.y - 52, '#ffe066', 1.25);
         audio.playCoin();
+        this.addRallyCharge(25);
         this.cb.onSupplyCartClaimed(g, ir);
         return true;
       }
     }
 
-    // 2. Tap battlefield to loose an immediate manual focus arrow volley!
+    // 3. Tap battlefield to loose manual focus arrow & charge Rally Meter!
     if (x > this.wallX - 15) {
-      const dmg = Math.max(4, getWeaponDamage('archers', this.state) * 0.65);
+      const dmg = Math.max(4, getWeaponDamage('archers', this.state) * 0.7);
       const startX = this.wallX - 24;
-      const startY = this.roadYMin - 88;
-      this.launchArcProjectile('arrow', startX, startY, x, Math.max(this.roadYMin - 20, Math.min(this.roadYMax + 10, y)), 0.42, dmg, Math.random() < getCritChance(this.state), 1, 0);
+      const startY = this.roadYMax - 88;
+      this.launchArcProjectile('arrow', startX, startY, x, Math.max(this.roadYMin - 20, Math.min(this.roadYMax + 10, y)), 0.4, dmg, Math.random() < getCritChance(this.state), 1, 0);
       audio.playArrow();
+      this.addRallyCharge(4.5);
       return true;
     }
     return false;
   }
 
   public update(rawDt: number): void {
+    // Micro hit-stop for heavy boss boulder crits
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+      return;
+    }
+
     const dt = Math.min(0.05, rawDt) * this.state.speedMult;
     this.time += dt;
     this.bannerPhase += dt * 4.8;
+    if (this.rallyActiveSec > 0) this.rallyActiveSec = Math.max(0, this.rallyActiveSec - rawDt);
     if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - rawDt);
     if (this.wallHitFlash > 0) this.wallHitFlash = Math.max(0, this.wallHitFlash - rawDt * 3.5);
     if (this.regrowFlash > 0) this.regrowFlash = Math.max(0, this.regrowFlash - rawDt * 2.0);
+    if (this.evolutionFlash > 0) this.evolutionFlash = Math.max(0, this.evolutionFlash - rawDt * 1.4);
     if (this.ballistaRecoil > 0) this.ballistaRecoil = Math.max(0, this.ballistaRecoil - dt * 3.2);
     if (this.trebuchetRecoil > 0) this.trebuchetRecoil = Math.max(0, this.trebuchetRecoil - dt * 1.9);
     if (this.oilPourAnim > 0) this.oilPourAnim = Math.max(0, this.oilPourAnim - dt * 1.6);
 
-    // Clouds drift smoothly
     for (const c of this.clouds) {
       c.x += c.speed * rawDt;
       if (c.x - c.w > this.width + 20) c.x = -c.w - 10;
     }
+    for (const b of this.birds) {
+      b.x += b.speed * rawDt;
+      b.flapPhase += rawDt * 7.5;
+      if (b.x > this.width + 30) {
+        b.x = -25;
+        b.y = 60 + Math.random() * 70;
+      }
+    }
 
-    // Wall masonry regeneration
+    // Progressive masonry damage smoke when wall < 55%
     const maxWall = getMaxWallHp(this.state);
+    if (this.state.wallHp < maxWall * 0.55 && Math.random() < dt * 2.8) {
+      this.spawnParticle('smoke', this.wallX - 18 - Math.random() * 48, this.roadYMax - 35 - Math.random() * 45, -8 + Math.random() * 16, -24 - Math.random() * 18, 5 + Math.random() * 4, 'rgba(72, 66, 60, 0.55)', 1.1);
+    }
+
+    // Wall regeneration
     if (this.state.wallHp > 0 && this.state.wallHp < maxWall) {
       this.state.wallHp = Math.min(maxWall, this.state.wallHp + getWallRegenPerSec(this.state) * dt);
     }
 
-    // Update Wave Spawning
     this.updateSpawner(dt);
-
-    // Update Supply Cart mini-event
     this.updateSupplyCart(dt);
-
-    // Update Fortress Defenses & Gate Knights
     this.updateDefenses(dt);
     this.updateKnights(dt);
-
-    // Update Enemies
     this.updateEnemies(dt);
-
-    // Update Projectiles, Particles & Floating Texts
     this.updateProjectiles(dt);
+    this.updateStuckArrows(rawDt);
     this.updateParticles(dt);
     this.updateTexts(rawDt);
   }
@@ -608,11 +782,16 @@ export class SiegeBattleEngine {
         this.spawnTimer = Math.max(0.55, 1.55 - Math.min(0.85, w * 0.025)) * (0.8 + Math.random() * 0.45);
       }
     } else {
-      // Check if all enemies are defeated
       const alive = this.enemies.some((e) => e.active);
       if (!alive) {
         const cleared = this.state.wave;
         const wasBoss = this.isBossWave;
+        // Field Chirurgeons / Stonewrights wave-clear heal!
+        const healPct = this.state.researchLevels.field_chirurgeons * 0.06;
+        if (healPct > 0) {
+          const maxHp = getMaxWallHp(this.state);
+          this.state.wallHp = Math.min(maxHp, this.state.wallHp + maxHp * healPct);
+        }
         this.cb.onWaveClear(cleared, wasBoss);
         this.waveTransitionTimer = 1.05;
         this.addFloatText(
@@ -630,8 +809,10 @@ export class SiegeBattleEngine {
     if (this.supplyCart.active) {
       this.supplyCart.x += this.supplyCart.vx * dt;
       this.supplyCart.bobPhase += dt * 11;
+      if (Math.random() < dt * 7) {
+        this.spawnParticle('dust', this.supplyCart.x + 28, this.supplyCart.y, 12 + Math.random() * 14, -8 - Math.random() * 10, 3.5, '#d5c199', 0.45);
+      }
       if (this.supplyCart.x < this.wallX + 20) {
-        // Reached castle gate safely — auto-deliver at 50% bonus or let player tap for 100%!
         const g = Math.round(this.supplyCart.goldReward * 0.5);
         const ir = Math.max(1, Math.round(this.supplyCart.ironReward * 0.5));
         this.supplyCart.active = false;
@@ -642,8 +823,8 @@ export class SiegeBattleEngine {
     } else {
       this.supplyTimer -= dt;
       if (this.supplyTimer <= 0) {
-        const escortMult = 1 + this.state.researchLevels.supply_escorts * 0.3;
-        const baseGold = getWaveEnemyGold(this.state.wave, this.state, 6.5) * escortMult;
+        const escortMult = 1 + this.state.researchLevels.supply_escorts * 0.3 + this.state.upgrades.royal_mint * 0.25;
+        const baseGold = getWaveEnemyGold(this.state.wave, this.state, 6.8) * escortMult;
         const baseIron = Math.max(2, Math.round((2 + this.state.wave * 0.35) * getIronMult(this.state) * escortMult));
         this.supplyCart.active = true;
         this.supplyCart.x = this.width + 64;
@@ -651,7 +832,7 @@ export class SiegeBattleEngine {
         this.supplyCart.vx = -34;
         this.supplyCart.goldReward = Math.round(baseGold);
         this.supplyCart.ironReward = baseIron;
-        this.supplyTimer = Math.max(16, 30 - this.state.researchLevels.supply_escorts * 1.5);
+        this.supplyTimer = Math.max(15, 28 - this.state.researchLevels.supply_escorts * 1.4);
       }
     }
   }
@@ -660,113 +841,199 @@ export class SiegeBattleEngine {
     let best: EnemyEntity | null = null;
     for (const e of this.enemies) {
       if (!e.active || e.x < minX || e.x > this.width + 18) continue;
-      if (!best) {
-        best = e;
-      } else if (preferFront ? e.x < best.x : e.x > best.x) {
-        best = e;
-      }
+      if (!best) best = e;
+      else if (preferFront ? e.x < best.x : e.x > best.x) best = e;
     }
     return best;
   }
 
+  /** Exact anchored coordinates for the grounded Trebuchet & its platform across all 4 fortress tiers! */
+  private getTrebuchetLayout(): { platX: number; platY: number; platW: number; platH: number; trebX: number; trebY: number; trebW: number; trebH: number } {
+    const tier = getFortressTier(this.state.upgrades.wall);
+    const baseBottom = this.roadYMax + 8;
+    const platW = 92;
+    const platH = 54;
+    // Platform sits solidly on the courtyard floor behind the wall — grounded on every tier!
+    const deckElevation = tier >= 3 ? 72 : tier === 2 ? 58 : 38;
+    const platX = Math.max(4, this.wallX - 112);
+    const platY = baseBottom - deckElevation - platH + 26;
+    const trebW = 76;
+    const trebH = 76;
+    const trebX = platX + (platW - trebW) * 0.5;
+    const trebY = platY - trebH + 20;
+    return { platX, platY, platW, platH, trebX, trebY, trebW, trebH };
+  }
+
+  private getTrebuchetLaunchPos(): { x: number; y: number } {
+    const L = this.getTrebuchetLayout();
+    return { x: L.trebX + L.trebW * 0.62, y: L.trebY + 14 };
+  }
+
   private updateDefenses(dt: number): void {
+    const rallySpd = this.rallyActiveSec > 0 ? 1.5 + this.state.charters.rally_heralds * 0.08 : 1.0;
+    const swift = (1 + this.state.charters.swift_volleys * 0.08 + this.state.researchLevels.composite_longbows * 0.1) * rallySpd;
+    const heavySpd = (1 + this.state.researchLevels.counterweight_pulleys * 0.12) * rallySpd;
     const critChance = getCritChance(this.state);
+    const critMult = getCritMult(this.state);
     const front = this.findTarget(true);
 
     // 1. Battlement Archers
-    this.archerAnimTime += dt * (front ? 5.6 : 1.5);
-    this.archerTimer -= dt;
+    this.archerAnimTime += dt * (front ? 5.8 * rallySpd : 1.5);
+    this.archerTimer -= dt * swift;
     if (this.archerTimer <= 0 && front) {
       const arrowCount = 1 + Math.min(3, Math.floor(this.state.upgrades.archers / 15)) + this.state.researchLevels.extra_watchtowers;
       const dmg = getWeaponDamage('archers', this.state);
-      const targets = this.enemies
-        .filter((e) => e.active && e.x <= this.width + 20)
-        .sort((a, b) => a.x - b.x);
+      const targets = this.enemies.filter((e) => e.active && e.x <= this.width + 20).sort((a, b) => a.x - b.x);
       if (targets.length > 0) {
         const tier = getFortressTier(this.state.upgrades.wall);
-        const parapetY = this.roadYMax - (tier === 3 ? 116 : tier === 2 ? 98 : 80);
+        const parapetY = this.roadYMax - (tier >= 3 ? 116 : tier === 2 ? 98 : 80);
         for (let i = 0; i < arrowCount; i++) {
           const tgt = targets[i % targets.length];
           const sx = this.wallX - 38 + (i % 3) * 14;
           const sy = parapetY - (i % 2) * 10;
-          const tx = tgt.x - tgt.speed * 0.25 + (Math.random() - 0.5) * 14;
+          const tx = tgt.x - tgt.speed * 0.24 + (Math.random() - 0.5) * 14;
           const ty = tgt.y - tgt.height * 0.42;
           const isCrit = Math.random() < critChance;
-          this.launchArcProjectile('arrow', sx, sy, tx, ty, 0.46 + i * 0.05, isCrit ? dmg * 1.85 : dmg, isCrit, 1, 0);
+          this.launchArcProjectile('arrow', sx, sy, tx, ty, 0.46 + i * 0.05, isCrit ? dmg * critMult : dmg, isCrit, 1, 0);
         }
         audio.playArrow();
         this.archerTimer = Math.max(0.45, 0.92 - Math.min(0.32, this.state.upgrades.archers * 0.005));
       }
     }
 
-    // 2. Heavy Mounted Ballista
+    // 2. Heavy Ballista (+75% vs Shields & Rams!)
     if (this.state.upgrades.ballista > 0) {
-      this.ballistaTimer -= dt;
+      this.ballistaTimer -= dt * swift;
       if (this.ballistaTimer <= 0 && front) {
         const dmg = getWeaponDamage('ballista', this.state);
         const isCrit = Math.random() < critChance + 0.08;
-        const sx = this.wallX - 18;
-        const sy = this.roadYMin - 48;
-        this.launchLinearBolt(sx, sy, front.x, front.y - front.height * 0.35, isCrit ? dmg * 1.9 : dmg, isCrit, 3);
+        const tier = getFortressTier(this.state.upgrades.wall);
+        const sy = this.roadYMax - (tier >= 3 ? 82 : tier === 2 ? 70 : 58);
+        this.launchLinearBolt(this.wallX - 18, sy, front.x, front.y - front.height * 0.35, isCrit ? dmg * critMult : dmg, isCrit, 3);
         this.ballistaRecoil = 1.0;
         audio.playBallista();
         this.ballistaTimer = 1.65;
       }
     }
 
-    // 3. Counterweight Trebuchet
+    // 3. Rampart Halberdiers (Gatehouse melee counter)
+    if (this.state.upgrades.pikemen > 0) {
+      this.pikeTimer -= dt * rallySpd;
+      if (this.pikeTimer <= 0) {
+        const nearGate = this.enemies.filter((e) => e.active && e.x < this.wallX + 86);
+        if (nearGate.length > 0) {
+          const dmg = getWeaponDamage('pikemen', this.state);
+          const tgt = nearGate[0];
+          const isCrit = Math.random() < critChance;
+          this.damageEnemy(tgt, isCrit ? dmg * critMult : dmg, isCrit);
+          this.spawnParticle('spark', this.wallX + 18, tgt.y - 26, 35, -35, 3.5, '#d0ebff', 0.22);
+          this.pikeTimer = 1.05;
+        }
+      }
+    }
+
+    // 4. Grounded Counterweight Trebuchet (with slow stagger on hit!)
     if (this.state.upgrades.trebuchet > 0) {
-      this.trebuchetTimer -= dt;
+      this.trebuchetTimer -= dt * heavySpd;
       if (this.trebuchetTimer <= 0 && front) {
         const dmg = getWeaponDamage('trebuchet', this.state);
         const isCrit = Math.random() < critChance;
-        const splash = 78 + this.state.researchLevels.alchemical_pitch * 6;
-        // Aim at densest cluster (prefer further enemy if group)
-        const midTarget = this.findTarget(false, this.wallX + 60) || front;
-        const sx = this.wallX - 66;
-        const sy = this.roadYMin - 115;
-        this.launchArcProjectile('boulder', sx, sy, midTarget.x - 16, midTarget.y - 12, 0.95, isCrit ? dmg * 1.8 : dmg, isCrit, 1, splash);
+        const splash = 82 + this.state.researchLevels.alchemical_pitch * 6;
+        const midTarget = this.findTarget(false, this.wallX + 55) || front;
+        const launch = this.getTrebuchetLaunchPos();
+        this.launchArcProjectile('boulder', launch.x, launch.y, midTarget.x - 16, midTarget.y - 12, 0.92, isCrit ? dmg * critMult : dmg, isCrit, 1, splash);
         this.trebuchetRecoil = 1.0;
         this.trebuchetTimer = 2.65;
       }
     }
 
-    // 4. Boiling Oil Cauldron (gate defense AoE)
+    // 5. Boiling Oil Cauldron (gate AoE + -25% enemy DPS weaken!)
     if (this.state.upgrades.boiling_oil > 0) {
-      this.oilTimer -= dt;
+      this.oilTimer -= dt * rallySpd;
       if (this.oilTimer <= 0) {
-        const nearGate = this.enemies.filter((e) => e.active && e.x < this.wallX + 108);
+        const nearGate = this.enemies.filter((e) => e.active && e.x < this.wallX + 112);
         if (nearGate.length > 0) {
           const dmg = getWeaponDamage('boiling_oil', this.state);
           for (const e of nearGate) {
             this.damageEnemy(e, dmg, false);
+            e.weakenTimer = Math.max(e.weakenTimer, 3.2);
           }
           this.oilPourAnim = 1.0;
           audio.playOilSizzle();
           for (let i = 0; i < 18; i++) {
-            this.spawnParticle('oil', this.wallX + 14 + Math.random() * 68, this.roadYMin - 18 + Math.random() * 44, (Math.random() - 0.5) * 45, -30 - Math.random() * 55, 5 + Math.random() * 4, i % 2 === 0 ? '#ff9922' : '#4a2b10', 0.65);
+            this.spawnParticle('oil', this.wallX + 10 + Math.random() * 68, this.roadYMin - 18 + Math.random() * 44, (Math.random() - 0.5) * 45, -30 - Math.random() * 55, 5 + Math.random() * 4, i % 2 === 0 ? '#ff9922' : '#4a2b10', 0.65);
           }
           this.oilTimer = 3.1;
         }
+      }
+    }
+
+    // 6. Fire-Arrow Watchtower (Blazing pitch arrows + Burn DoT!)
+    if (this.state.upgrades.fire_archers > 0) {
+      this.fireArcherTimer -= dt * swift;
+      if (this.fireArcherTimer <= 0 && front) {
+        const dmg = getWeaponDamage('fire_archers', this.state);
+        const targets = this.enemies.filter((e) => e.active && e.x <= this.width + 20).sort((a, b) => a.x - b.x);
+        if (targets.length > 0) {
+          for (let i = 0; i < 2; i++) {
+            const tgt = targets[i % targets.length];
+            const isCrit = Math.random() < critChance;
+            this.launchArcProjectile('fire_arrow', this.wallX - 64, this.roadYMax - 122, tgt.x - 10, tgt.y - tgt.height * 0.45, 0.55 + i * 0.08, isCrit ? dmg * critMult : dmg, isCrit, 1, 0);
+          }
+          audio.playArrow();
+          this.fireArcherTimer = 1.45;
+        }
+      }
+    }
+
+    // 7. Courtyard Mangonel (Triple stone cluster!)
+    if (this.state.upgrades.mangonel > 0) {
+      this.mangonelTimer -= dt * heavySpd;
+      if (this.mangonelTimer <= 0 && front) {
+        const dmg = getWeaponDamage('mangonel', this.state) * 0.52;
+        const launch = this.getTrebuchetLaunchPos();
+        for (let i = 0; i < 3; i++) {
+          const tx = Math.min(this.width - 28, front.x + (i - 1) * 44);
+          this.launchArcProjectile('stone_cluster', launch.x + 12, launch.y + 16, tx, front.y - 8, 0.72 + i * 0.08, dmg, false, 1, 48);
+        }
+        this.mangonelTimer = 2.4;
+      }
+    }
+
+    // 8. Heavy Stone Bombard (+80% Boss Breaker!)
+    if (this.state.upgrades.siege_mortar > 0) {
+      this.mortarTimer -= dt * heavySpd;
+      if (this.mortarTimer <= 0 && front) {
+        const boss = this.enemies.find((e) => e.active && e.isBoss) || front;
+        const dmg = getWeaponDamage('siege_mortar', this.state);
+        const isCrit = Math.random() < critChance + 0.12;
+        const launch = this.getTrebuchetLaunchPos();
+        this.launchArcProjectile('bombard', launch.x + 8, launch.y + 6, boss.x - 8, boss.y - 18, 0.88, isCrit ? dmg * critMult : dmg, isCrit, 1, 74);
+        audio.playWallHit();
+        this.mortarTimer = 3.2;
       }
     }
   }
 
   private updateKnights(dt: number): void {
     const lv = this.state.upgrades.knights;
-    const activeCount = lv <= 0 ? 0 : Math.min(3, 1 + Math.floor(lv / 20));
-    const dmg = getWeaponDamage('knights', this.state);
+    const guardLv = this.state.upgrades.royal_guard;
+    const baseCount = lv <= 0 ? 0 : Math.min(3, 1 + Math.floor(lv / 20));
+    const eliteCount = guardLv <= 0 ? 0 : Math.min(2, 1 + Math.floor(guardLv / 25));
+    const totalCount = Math.min(this.knights.length, baseCount + eliteCount);
+    const baseDmg = getWeaponDamage('knights', this.state);
+    const guardDmg = getWeaponDamage('royal_guard', this.state);
 
     for (let i = 0; i < this.knights.length; i++) {
       const k = this.knights[i];
-      k.active = i < activeCount;
+      k.active = i < totalCount;
       if (!k.active) continue;
+      k.elite = i >= baseCount;
 
-      k.homeX = this.wallX + 16 + i * 18;
-      k.y = this.roadYMin + 12 + i * 16;
+      k.homeX = this.wallX + 16 + i * 16;
+      k.y = this.roadYMin + 10 + (i % 3) * 16;
       if (k.chargeBoost > 0) k.chargeBoost = Math.max(0, k.chargeBoost - dt);
 
-      // Find nearest enemy in front of wall
       const tgt = this.findTarget(true, this.wallX - 5);
       const engageX = tgt ? Math.min(this.width * 0.56, Math.max(k.homeX, tgt.x - 32)) : k.homeX;
       const moveSpeed = k.chargeBoost > 0 ? 115 : 58;
@@ -780,12 +1047,23 @@ export class SiegeBattleEngine {
       }
 
       k.attackTimer -= dt;
-      if (tgt && Math.abs(tgt.x - k.x) < 52 && k.attackTimer <= 0) {
+      if (tgt && Math.abs(tgt.x - k.x) < 54 && k.attackTimer <= 0) {
         const isCrit = Math.random() < getCritChance(this.state);
-        this.damageEnemy(tgt, isCrit ? dmg * 1.75 : dmg, isCrit);
+        const hitDmg = k.elite ? guardDmg : baseDmg;
+        const finalDmg = isCrit ? hitDmg * getCritMult(this.state) : hitDmg;
+        if (k.elite) {
+          // Royal Guard cleaves nearby enemies!
+          for (const e of this.enemies) {
+            if (e.active && Math.abs(e.x - k.x) < 68) {
+              this.damageEnemy(e, finalDmg, isCrit);
+            }
+          }
+        } else {
+          this.damageEnemy(tgt, finalDmg, isCrit);
+        }
         audio.playSteelClash();
-        this.spawnParticle('spark', (k.x + tgt.x) * 0.5, k.y - 24, (Math.random() - 0.5) * 90, -60 - Math.random() * 50, 3.5, '#fff3b0', 0.25);
-        k.attackTimer = k.chargeBoost > 0 ? 0.55 : 0.95;
+        this.spawnParticle('spark', (k.x + tgt.x) * 0.5, k.y - 24, (Math.random() - 0.5) * 90, -60 - Math.random() * 50, 3.5, k.elite ? '#ffd43b' : '#fff3b0', 0.25);
+        k.attackTimer = k.chargeBoost > 0 ? 0.55 : 0.92;
       }
     }
   }
@@ -794,6 +1072,22 @@ export class SiegeBattleEngine {
     for (const e of this.enemies) {
       if (!e.active) continue;
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 5.5);
+      if (e.weakenTimer > 0) e.weakenTimer = Math.max(0, e.weakenTimer - dt);
+      if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+      if (e.staggerTimer > 0) {
+        e.staggerTimer = Math.max(0, e.staggerTimer - dt);
+        continue; // Staggered Boss is stunned & unable to advance or attack!
+      }
+
+      // Burn-over-time from Fire-Arrow Watchtower
+      if (e.burnTimer > 0) {
+        e.burnTimer = Math.max(0, e.burnTimer - dt);
+        this.damageEnemy(e, e.burnDps * dt, false, true);
+        if (!e.active) continue;
+        if (Math.random() < dt * 6) {
+          this.spawnParticle('fire', e.x + (Math.random() - 0.5) * 20, e.y - e.height * 0.5, (Math.random() - 0.5) * 20, -32, 3.5, '#ff8c24', 0.3);
+        }
+      }
 
       if (e.knockbackVx > 1) {
         e.x = Math.min(this.width - 10, e.x + e.knockbackVx * dt);
@@ -803,19 +1097,55 @@ export class SiegeBattleEngine {
       const stopX = this.wallX + e.range;
       if (e.x > stopX) {
         e.state = 'march';
-        e.x = Math.max(stopX, e.x - e.speed * dt);
+        const spdMult = e.slowTimer > 0 ? 0.55 : 1.0;
+        e.x = Math.max(stopX, e.x - e.speed * spdMult * dt);
         e.animTime += dt * (e.isBoss ? 3.2 : 5.4);
+        // Rolling wheel dust for Rams & Bosses
+        if ((e.kind === 'ram' || e.isBoss) && Math.random() < dt * 6.5) {
+          this.spawnParticle('dust', e.x + e.width * 0.25, e.y - 2, 14 + Math.random() * 14, -8 - Math.random() * 12, 4, '#c9b38c', 0.45);
+        }
       } else {
         e.state = 'attack';
         e.animTime += dt * (e.isBoss ? 4.2 : 6.2);
+
+        // Special interactive Boss behaviors!
+        if (e.kind === 'boss_war_ram') {
+          if (e.bossWindupTimer > 0) {
+            e.bossWindupTimer -= dt;
+            if (e.bossWindupTimer <= 0) {
+              // Massive ram slam if player didn't stagger it!
+              this.hitFortressWall(e.dps * 4.2 * (e.weakenTimer > 0 ? 0.65 : 1), true);
+              this.addFloatText('RAM SLAM!', this.wallX + 20, this.roadYMin - 60, '#ff6b6b', 1.3);
+              e.bossSpecialCd = 6.2;
+            }
+            continue;
+          }
+          e.bossSpecialCd -= dt;
+          if (e.bossSpecialCd <= 0) {
+            e.bossWindupTimer = 2.3;
+            audio.playBossHorn();
+            this.addFloatText('BRACE GATE! STAGGER NOW!', e.x, e.y - e.height - 16, '#ffd43b', 1.18);
+            continue;
+          }
+        } else if (e.kind === 'boss_siege_tower') {
+          e.bossSpecialCd -= dt;
+          if (e.bossSpecialCd <= 0) {
+            e.bossSpecialCd = 6.5;
+            // Deploy 2 Footmen from Siege Tower ramp!
+            this.spawnEnemy('footman', 0.85, 0.85, false, e.x - 28);
+            this.spawnEnemy('footman', 0.85, 0.85, false, e.x - 10);
+            this.addFloatText('BELFRY REINFORCEMENTS!', e.x, e.y - e.height - 12, '#ffae42', 1.1);
+          }
+        }
+
         e.attackTimer -= dt;
         if (e.attackTimer <= 0) {
           e.attackTimer = e.attackInterval;
+          const weakMult = e.weakenTimer > 0 ? 0.72 : 1.0;
           if (e.kind === 'boss_war_catapult') {
-            // Hurl enemy boulder back at the fortress wall!
-            this.launchArcProjectile('enemy_boulder', e.x - 18, e.y - 72, this.wallX - 24, this.roadYMin - 40, 0.85, e.dps * e.attackInterval, false, 1, 0);
+            this.launchArcProjectile('enemy_boulder', e.x - 18, e.y - 78, this.wallX - 20, this.roadYMin - 36, 1.35, e.dps * e.attackInterval * weakMult, false, 1, 0);
           } else {
-            this.hitFortressWall(e.dps * e.attackInterval, e.isBoss);
+            this.hitFortressWall(e.dps * e.attackInterval * weakMult, e.isBoss);
           }
         }
       }
@@ -823,29 +1153,27 @@ export class SiegeBattleEngine {
   }
 
   private hitFortressWall(amount: number, heavy: boolean): void {
-    // Gate knights absorb 20% wall damage when active
-    const knightMitigation = this.state.upgrades.knights > 0 ? 0.82 : 1.0;
-    const dmg = Math.max(1, amount * knightMitigation);
+    const mitigation = 1 - getWallDamageReduction(this.state);
+    const dmg = Math.max(1, amount * mitigation);
     this.state.wallHp = Math.max(0, this.state.wallHp - dmg);
     this.wallHitFlash = 1.0;
     audio.playWallHit();
     if (heavy) this.addShake(0.24, 4.5);
 
-    // Masonry dust puff
     for (let i = 0; i < (heavy ? 8 : 3); i++) {
       this.spawnParticle('dust', this.wallX + (Math.random() - 0.5) * 14, this.roadYMin + Math.random() * 35, -20 - Math.random() * 35, -25 - Math.random() * 45, 5 + Math.random() * 5, '#d9ccb2', 0.55);
     }
 
     if (this.state.wallHp <= 0) {
-      // Zero soft-lock! Dramatic Regroup & Fortify
-      this.cb.onWallDestroyed(this.state.wave);
-      this.addFloatText('REGROUP & FORTIFY!', this.width * 0.5, this.height * 0.38, '#ff7b7b', 1.3);
+      const wasBoss = this.isBossWave;
+      this.cb.onWallDestroyed(this.state.wave, wasBoss);
+      this.addFloatText(wasBoss ? 'FARMING — UPGRADE & CHALLENGE BOSS!' : 'REGROUP & FORTIFY!', this.width * 0.5, this.height * 0.38, '#ff8787', 1.2);
       this.setupWave(this.state.wave);
     }
   }
 
   private launchArcProjectile(
-    kind: 'arrow' | 'boulder' | 'enemy_boulder',
+    kind: Projectile['kind'],
     sx: number,
     sy: number,
     tx: number,
@@ -858,7 +1186,7 @@ export class SiegeBattleEngine {
   ): void {
     const p = this.projectiles.find((pr) => !pr.active);
     if (!p) return;
-    const g = kind === 'arrow' ? 420 : 520;
+    const g = kind === 'arrow' || kind === 'fire_arrow' ? 420 : kind === 'enemy_boulder' ? 360 : 520;
     p.active = true;
     p.kind = kind;
     p.x = sx;
@@ -881,14 +1209,14 @@ export class SiegeBattleEngine {
     const dx = tx - sx;
     const dy = ty - sy;
     const dist = Math.max(1, Math.hypot(dx, dy));
-    const speed = 520;
+    const speed = 530;
     p.active = true;
     p.kind = 'bolt';
     p.x = sx;
     p.y = sy;
     p.vx = (dx / dist) * speed;
     p.vy = (dy / dist) * speed;
-    p.gravity = 35;
+    p.gravity = 32;
     p.damage = damage;
     p.isCrit = isCrit;
     p.pierce = pierce;
@@ -902,15 +1230,15 @@ export class SiegeBattleEngine {
     for (const p of this.projectiles) {
       if (!p.active) continue;
       p.trail.push({ x: p.x, y: p.y });
-      if (p.trail.length > (p.kind === 'boulder' ? 9 : 6)) p.trail.shift();
+      if (p.trail.length > (p.kind === 'boulder' || p.kind === 'bombard' ? 9 : 6)) p.trail.shift();
 
       p.vy += p.gravity * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.rot = Math.atan2(p.vy, p.vx);
 
-      if (p.kind === 'boulder') {
-        this.spawnParticle('fire', p.x, p.y, (Math.random() - 0.5) * 24, -18 - Math.random() * 20, 4.5, Math.random() > 0.4 ? '#ff8c24' : '#ffe066', 0.25);
+      if (p.kind === 'boulder' || p.kind === 'fire_arrow' || p.kind === 'bombard') {
+        this.spawnParticle('fire', p.x, p.y, (Math.random() - 0.5) * 20, -16 - Math.random() * 18, p.kind === 'fire_arrow' ? 2.8 : 4.5, Math.random() > 0.4 ? '#ff8c24' : '#ffe066', 0.22);
       }
 
       if (p.kind === 'enemy_boulder') {
@@ -922,7 +1250,6 @@ export class SiegeBattleEngine {
         continue;
       }
 
-      // Check enemy collision
       let impacted = false;
       for (const e of this.enemies) {
         if (!e.active) continue;
@@ -935,15 +1262,17 @@ export class SiegeBattleEngine {
         const ey1 = e.y + 6;
         if (p.x >= ex0 && p.x <= ex1 && p.y >= ey0 && p.y <= ey1) {
           p.hitIds.add(eid);
-          if (p.kind === 'boulder') {
-            this.explodeBoulder(p.x, p.y, p.damage, p.isCrit, p.splashRadius);
+          if (p.kind === 'boulder' || p.kind === 'stone_cluster' || p.kind === 'bombard') {
+            this.explodeBoulder(p.x, p.y, p.damage, p.isCrit, p.splashRadius, p.kind === 'bombard');
             impacted = true;
             break;
           } else {
-            // Ballista deals +60% bonus vs armored Shield Bearers & Rams!
             let dmg = p.damage;
             if (p.kind === 'bolt' && (e.kind === 'shield' || e.kind === 'ram' || e.isBoss)) {
-              dmg *= 1.6;
+              dmg *= 1.75; // Tactical Ballista armor counter!
+            } else if (p.kind === 'fire_arrow') {
+              e.burnTimer = 3.5;
+              e.burnDps = p.damage * 0.35;
             }
             this.damageEnemy(e, dmg, p.isCrit);
             this.spawnParticle('spark', p.x, p.y, -p.vx * 0.15, -40, 3, '#ffeaa7', 0.22);
@@ -961,11 +1290,21 @@ export class SiegeBattleEngine {
         continue;
       }
 
-      // Ground impact
       if (p.y >= this.roadYMax + 6) {
-        if (p.kind === 'boulder') {
-          this.explodeBoulder(p.x, this.roadYMax, p.damage, p.isCrit, p.splashRadius);
+        if (p.kind === 'boulder' || p.kind === 'stone_cluster' || p.kind === 'bombard') {
+          this.explodeBoulder(p.x, this.roadYMax, p.damage, p.isCrit, p.splashRadius, p.kind === 'bombard');
         } else {
+          // Stick arrow in the dirt siege road for visual craft!
+          const sa = this.stuckArrows.find((a) => !a.active);
+          if (sa) {
+            sa.active = true;
+            sa.x = p.x;
+            sa.y = this.roadYMax + 4;
+            sa.rot = p.rot;
+            sa.life = 0;
+            sa.maxLife = 3.2;
+            sa.flaming = p.kind === 'fire_arrow';
+          }
           this.spawnParticle('dust', p.x, this.roadYMax, (Math.random() - 0.5) * 28, -22, 3.5, '#c9b48c', 0.3);
         }
         p.active = false;
@@ -975,9 +1314,17 @@ export class SiegeBattleEngine {
     }
   }
 
-  private explodeBoulder(x: number, y: number, damage: number, isCrit: boolean, radius: number): void {
+  private updateStuckArrows(dt: number): void {
+    for (const a of this.stuckArrows) {
+      if (!a.active) continue;
+      a.life += dt;
+      if (a.life >= a.maxLife) a.active = false;
+    }
+  }
+
+  private explodeBoulder(x: number, y: number, damage: number, isCrit: boolean, radius: number, isBombard = false): void {
     audio.playBoulderImpact();
-    this.addShake(0.22, 4.5);
+    this.addShake(isBombard ? 0.32 : 0.22, isBombard ? 5.8 : 4.2);
     this.spawnExplosion(x, y, true);
 
     for (const e of this.enemies) {
@@ -985,16 +1332,18 @@ export class SiegeBattleEngine {
       const dist = Math.hypot(e.x - x, e.y - 24 - y);
       if (dist <= radius) {
         const falloff = 1 - (dist / radius) * 0.35;
-        this.damageEnemy(e, damage * falloff, isCrit);
+        let finalDmg = damage * falloff;
+        if (isBombard && e.isBoss) finalDmg *= 1.8; // Stone Bombard Boss-Breaker!
+        if (e.isBoss && isCrit) this.hitStopTimer = 0.025; // Crisp micro hit-stop!
+        this.damageEnemy(e, finalDmg, isCrit);
         e.knockbackVx = Math.max(e.knockbackVx, e.isBoss ? 14 : 46);
+        e.slowTimer = Math.max(e.slowTimer, 2.0);
       }
     }
   }
 
   private spawnExplosion(x: number, y: number, fiery: boolean): void {
-    // Expanding shockwave ring
     this.spawnParticle('shockwave', x, y, 0, 0, 12, fiery ? '#ff9f43' : '#d2c2a3', 0.38);
-    // Splintering wood debris & flame sparks
     for (let i = 0; i < 14; i++) {
       const ang = -Math.PI * Math.random();
       const spd = 55 + Math.random() * 125;
@@ -1011,31 +1360,36 @@ export class SiegeBattleEngine {
     }
   }
 
-  private damageEnemy(e: EnemyEntity, damage: number, isCrit: boolean): void {
+  private damageEnemy(e: EnemyEntity, damage: number, isCrit: boolean, silentDot = false): void {
     if (!e.active) return;
-    e.hp -= damage;
-    e.hitFlash = 1.0;
+    let total = damage;
+    if (e.isBoss) total *= getBossDamageMult(this.state);
+    if (e.staggerTimer > 0) total *= 2.0; // Staggered Bosses take 2x damage!
 
-    if (this.state.settings.floatingNumbers) {
+    e.hp -= total;
+    if (!silentDot) e.hitFlash = 1.0;
+
+    if (!silentDot && this.state.settings.floatingNumbers) {
       this.addFloatText(
-        isCrit ? `${formatNum(damage)}!` : formatNum(damage),
-        e.x + (Math.random() - 0.5) * 18,
-        e.y - e.height * 0.72,
-        isCrit ? '#ffd43b' : '#ffffff',
-        isCrit ? 1.18 : 0.92
+        isCrit ? `${formatNum(total)}!` : formatNum(total),
+        e.x + (Math.random() - 0.5) * 34,
+        e.y - e.height * 0.72 - Math.random() * 14,
+        e.staggerTimer > 0 ? '#7ef7a8' : isCrit ? '#ffd43b' : '#ffffff',
+        isCrit ? 1.16 : 0.88
       );
     }
 
     if (e.hp <= 0) {
       e.active = false;
       this.waveKills++;
+      const rallyGoldMult = this.rallyActiveSec > 0 ? 2.0 + this.state.charters.rally_heralds * 0.15 : 1.0;
+      const finalGold = Math.round(e.goldValue * rallyGoldMult);
       const ironDrop = e.isBoss
         ? Math.max(4, Math.round((4 + this.state.wave * 0.55) * getIronMult(this.state)))
         : Math.random() < e.ironChance
         ? Math.max(1, Math.round(getIronMult(this.state)))
         : 0;
 
-      // Splinter burst for rams/bosses, dust puff for infantry
       if (e.kind === 'ram' || e.isBoss) {
         this.spawnExplosion(e.x, e.y - 34, e.isBoss);
         audio.playBoulderImpact();
@@ -1045,13 +1399,12 @@ export class SiegeBattleEngine {
         }
       }
 
-      // Arcing gold coins to top-left HUD treasury!
       this.spawnCoinBurst(e.x, e.y - 28, e.isBoss ? 12 : 3);
       if (e.isBoss) {
         this.activeBossName = null;
         this.cb.onChronicleEncounter(e.kind);
       }
-      this.cb.onKill(e.kind, e.isBoss, e.goldValue, ironDrop);
+      this.cb.onKill(e.kind, e.isBoss, finalGold, ironDrop);
     }
   }
 
@@ -1078,16 +1431,7 @@ export class SiegeBattleEngine {
     }
   }
 
-  private spawnParticle(
-    kind: Particle['kind'],
-    x: number,
-    y: number,
-    vx: number,
-    vy: number,
-    size: number,
-    color: string,
-    maxLife: number
-  ): void {
+  private spawnParticle(kind: Particle['kind'], x: number, y: number, vx: number, vy: number, size: number, color: string, maxLife: number): void {
     const p = this.particles.find((pt) => !pt.active);
     if (!p) return;
     p.active = true;
@@ -1105,17 +1449,22 @@ export class SiegeBattleEngine {
   }
 
   private addFloatText(text: string, x: number, y: number, color: string, scale = 1): void {
-    const t = this.texts.find((ft) => !ft.active);
-    if (!t) return;
+    // Cap simultaneous floating numbers so dense waves stay crisp & legible
+    const activeCount = this.texts.reduce((n, ft) => n + (ft.active ? 1 : 0), 0);
+    let t = this.texts.find((ft) => !ft.active);
+    if (!t || (activeCount >= 14 && scale < 1.1)) {
+      if (scale < 1.1) return;
+      t = this.texts[0];
+    }
     t.active = true;
     t.text = text;
-    t.x = x;
+    t.x = Math.max(26, Math.min(this.width - 26, x));
     t.y = y;
     t.vy = -34;
     t.color = color;
     t.scale = scale;
     t.life = 0;
-    t.maxLife = 0.92;
+    t.maxLife = 0.88;
   }
 
   private addShake(duration: number, intensity: number): void {
@@ -1143,9 +1492,7 @@ export class SiegeBattleEngine {
       } else if (p.kind === 'shockwave') {
         p.size += 185 * dt;
       } else {
-        if (p.kind === 'wood' || p.kind === 'spark' || p.kind === 'oil') {
-          p.vy += 320 * dt;
-        }
+        if (p.kind === 'wood' || p.kind === 'spark' || p.kind === 'oil') p.vy += 320 * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.rot += p.vrot * dt;
@@ -1164,6 +1511,12 @@ export class SiegeBattleEngine {
 
   public getWaveSnapshot(): WaveSnapshot {
     const boss = this.enemies.find((e) => e.active && e.isBoss);
+    let bossAlert: string | null = null;
+    if (boss) {
+      if (boss.staggerTimer > 0) bossAlert = `STAGGERED (${boss.staggerTimer.toFixed(1)}s) — 2x DAMAGE!`;
+      else if (boss.bossWindupTimer > 0) bossAlert = 'CHARGING! USE KNIGHT CHARGE / BARRAGE!';
+      else if (boss.kind === 'boss_war_catapult') bossAlert = 'TIP: TAP INCOMING BOULDERS TO INTERCEPT!';
+    }
     return {
       wave: this.state.wave,
       spawned: this.waveSpawned,
@@ -1172,12 +1525,15 @@ export class SiegeBattleEngine {
       isBossWave: this.isBossWave,
       bossName: boss ? this.activeBossName : null,
       bossHpPct: boss ? Math.max(0, boss.hp / boss.maxHp) : 0,
+      bossAlert,
       supplyCartActive: this.supplyCart.active,
+      rallyPct: this.rallyActiveSec > 0 ? 100 : Math.round(this.rallyMeter),
+      rallyActiveSec: this.rallyActiveSec,
     };
   }
 
   // =========================================================================
-  // RENDERING (Sunlit 2D Full-Animation Medieval Diorama)
+  // RENDERING
   // =========================================================================
 
   public render(): void {
@@ -1195,19 +1551,16 @@ export class SiegeBattleEngine {
     const prov = PROVINCE_DEFS[this.state.provinceIndex] || PROVINCE_DEFS[0];
     const bg = this.assets.backgrounds[prov.bgKey] || this.assets.backgrounds.green_valley;
     if (bg) {
-      // Aspect-cover draw so hills & dirt road align seamlessly
       const scale = Math.max(w / bg.width, h / bg.height);
       const dw = bg.width * scale;
       const dh = bg.height * scale;
-      const dx = (w - dw) * 0.5;
-      const dy = h - dh; // Anchor bottom grass/dirt road to bottom of stage!
-      ctx.drawImage(bg, dx, dy, dw, dh);
+      ctx.drawImage(bg, (w - dw) * 0.5, h - dh, dw, dh);
     } else {
       ctx.fillStyle = prov.skyTint;
       ctx.fillRect(0, 0, w, h);
     }
 
-    // 2. Drifting Sunlight Clouds
+    // 2. Drifting Sunlight Clouds & Soaring Valley Birds
     ctx.save();
     for (const c of this.clouds) {
       ctx.fillStyle = `rgba(255, 252, 240, ${c.alpha})`;
@@ -1217,80 +1570,90 @@ export class SiegeBattleEngine {
       ctx.ellipse(c.x + c.w * 0.26, c.y + 5, c.w * 0.3, c.h * 0.32, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.strokeStyle = 'rgba(42, 48, 58, 0.55)';
+    ctx.lineWidth = 1.4;
+    for (const b of this.birds) {
+      const wing = Math.sin(b.flapPhase) * 3.2 * b.scale;
+      ctx.beginPath();
+      ctx.moveTo(b.x - 5 * b.scale, b.y + wing);
+      ctx.quadraticCurveTo(b.x - 2 * b.scale, b.y - 2 * b.scale, b.x, b.y);
+      ctx.quadraticCurveTo(b.x + 2 * b.scale, b.y - 2 * b.scale, b.x + 5 * b.scale, b.y + wing);
+      ctx.stroke();
+    }
     ctx.restore();
 
-    // 3. Mounted Counterweight Trebuchet (behind main wall parapet)
-    if (this.state.upgrades.trebuchet > 0 && this.assets.defenses.trebuchet) {
-      const treb = this.assets.defenses.trebuchet;
-      const trebW = 86;
-      const trebH = 86;
-      const tx = this.wallX - 102;
-      const ty = this.roadYMin - 146;
-      ctx.save();
-      ctx.translate(tx + trebW * 0.5, ty + trebH * 0.85);
-      ctx.rotate(-this.trebuchetRecoil * 0.26);
-      ctx.drawImage(treb, -trebW * 0.5, -trebH * 0.85, trebW, trebH);
-      ctx.restore();
+    // 3. Grounded Counterweight Trebuchet on Oak-and-Stone Courtyard Platform (NEVER FLOATING!)
+    if (this.state.upgrades.trebuchet > 0 || this.state.upgrades.mangonel > 0 || this.state.upgrades.siege_mortar > 0) {
+      const L = this.getTrebuchetLayout();
+      // Contact shadow beneath timber platform
+      ctx.fillStyle = 'rgba(24, 20, 14, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(L.platX + L.platW * 0.5, L.platY + L.platH - 4, L.platW * 0.46, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (this.assets.defenses.treb_platform) {
+        ctx.drawImage(this.assets.defenses.treb_platform, L.platX, L.platY, L.platW, L.platH);
+      }
+      if (this.assets.defenses.trebuchet) {
+        ctx.save();
+        ctx.translate(L.trebX + L.trebW * 0.5, L.trebY + L.trebH * 0.88);
+        ctx.rotate(-this.trebuchetRecoil * 0.24);
+        ctx.drawImage(this.assets.defenses.trebuchet, -L.trebW * 0.5, -L.trebH * 0.88, L.trebW, L.trebH);
+        ctx.restore();
+      }
     }
 
-    // 4. Left-Anchored Evolving Fortress Wall & Keep
+    // 4. Left-Anchored Evolving Fortress Wall & Keep (with Progressive Damage Cracks!)
     this.renderFortress(ctx);
 
     // 5. Mounted Battlement Archers, Ballista & Boiling Oil Cauldron
     this.renderMountedDefenses(ctx);
 
-    // 6. Depth-sorted battlefield entities (Supply Cart, Gate Knights, Invaders, Bosses)
+    // 6. Stuck Arrows in the Dirt Siege Road
+    this.renderStuckArrows(ctx);
+
+    // 7. Depth-sorted battlefield entities
     const renderList: Array<{ y: number; draw: () => void }> = [];
-
     if (this.supplyCart.active) {
-      renderList.push({
-        y: this.supplyCart.y + 4,
-        draw: () => this.renderSupplyCart(ctx),
-      });
+      renderList.push({ y: this.supplyCart.y + 4, draw: () => this.renderSupplyCart(ctx) });
     }
-
     for (const k of this.knights) {
-      if (!k.active) continue;
-      renderList.push({
-        y: k.y,
-        draw: () => this.renderKnight(ctx, k),
-      });
+      if (k.active) renderList.push({ y: k.y, draw: () => this.renderKnight(ctx, k) });
     }
-
     for (const e of this.enemies) {
-      if (!e.active) continue;
-      renderList.push({
-        y: e.y,
-        draw: () => this.renderEnemy(ctx, e),
-      });
+      if (e.active) renderList.push({ y: e.y, draw: () => this.renderEnemy(ctx, e) });
     }
-
     renderList.sort((a, b) => a.y - b.y);
     for (const item of renderList) item.draw();
 
-    // 7. Projectiles (Arrows, Piercing Bolts, Flaming Boulders)
+    // 8. Projectiles, Particles & Floating Texts
     this.renderProjectiles(ctx);
-
-    // 8. Combat Particles & Arcing Gold Coins
     this.renderParticles(ctx);
-
-    // 9. Floating Damage / CRIT / Loot Text
     this.renderFloatingTexts(ctx);
+
+    // 9. Sunlit Rally Radiant Border Glow
+    if (this.rallyActiveSec > 0) {
+      const pulse = 0.22 + Math.sin(this.time * 8) * 0.1;
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.28, w * 0.5, h * 0.5, w * 0.72);
+      grad.addColorStop(0, 'rgba(255, 224, 102, 0)');
+      grad.addColorStop(1, `rgba(255, 200, 50, ${pulse})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     ctx.restore();
   }
 
   private renderFortress(ctx: CanvasRenderingContext2D): void {
     const tier = getFortressTier(this.state.upgrades.wall);
-    const key = tier === 3 ? 'tier3' : tier === 2 ? 'tier2' : 'tier1';
+    const key = tier >= 3 ? 'tier3' : tier === 2 ? 'tier2' : 'tier1';
     const img = this.assets.fortress[key];
     const baseBottom = this.roadYMax + 8;
-    const fw = Math.round(this.width * (tier === 3 ? 0.47 : tier === 2 ? 0.44 : 0.42));
+    const fw = Math.round(this.width * (tier >= 3 ? 0.47 : tier === 2 ? 0.44 : 0.42));
     const fh = img ? Math.round((img.height / img.width) * fw) : 185;
     const fx = this.wallX - fw + 24;
     const fy = baseBottom - fh;
 
-    // Grounded contact shadow under castle wall
     ctx.fillStyle = 'rgba(28, 24, 16, 0.28)';
     ctx.beginPath();
     ctx.ellipse(this.wallX - fw * 0.42, baseBottom - 4, fw * 0.48, 12, 0, 0, Math.PI * 2);
@@ -1300,27 +1663,49 @@ export class SiegeBattleEngine {
     if (this.wallHitFlash > 0) {
       ctx.translate((Math.random() - 0.5) * 3.5 * this.wallHitFlash, 0);
     }
-    if (img) {
-      ctx.drawImage(img, fx, fy, fw, fh);
+    if (img) ctx.drawImage(img, fx, fy, fw, fh);
+
+    // Progressive wall damage cracks when HP < 65%
+    const hpPct = this.state.wallHp / Math.max(1, getMaxWallHp(this.state));
+    if (hpPct < 0.65) {
+      ctx.strokeStyle = 'rgba(28, 20, 14, 0.72)';
+      ctx.lineWidth = hpPct < 0.35 ? 2.4 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(this.wallX - 16, baseBottom - 62);
+      ctx.lineTo(this.wallX - 24, baseBottom - 44);
+      ctx.lineTo(this.wallX - 18, baseBottom - 28);
+      if (hpPct < 0.35) {
+        ctx.moveTo(this.wallX - 46, baseBottom - 78);
+        ctx.lineTo(this.wallX - 54, baseBottom - 54);
+        ctx.lineTo(this.wallX - 42, baseBottom - 34);
+      }
+      ctx.stroke();
     }
-    // Masonry heal shimmer
-    if (this.regrowFlash > 0) {
+
+    if (this.regrowFlash > 0 || this.evolutionFlash > 0) {
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = `rgba(120, 245, 165, ${this.regrowFlash * 0.25})`;
-      ctx.fillRect(Math.max(0, fx), fy + fh * 0.35, fw, fh * 0.62);
+      ctx.fillStyle = this.evolutionFlash > 0
+        ? `rgba(255, 224, 110, ${this.evolutionFlash * 0.35})`
+        : `rgba(120, 245, 165, ${this.regrowFlash * 0.25})`;
+      ctx.fillRect(Math.max(0, fx), fy + fh * 0.3, fw, fh * 0.68);
       ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();
 
-    // Fluttering animated Royal Pennant Banners anchored cleanly to actual fortress tower roofs
+    // Fluttering Royal Pennant Banners (Tier 4 Imperial flies gold-and-crimson twin royal standards!)
+    const bannerMain = tier === 4 ? '#a61e1e' : '#1f5aa6';
+    const bannerTrim = '#f5c84c';
     if (tier === 1) {
-      this.drawFlutteringBanner(ctx, this.wallX - fw * 0.47, baseBottom - fh * 0.56, 24, '#1f5aa6', '#f2c14e');
+      this.drawFlutteringBanner(ctx, this.wallX - fw * 0.47, baseBottom - fh * 0.56, 24, bannerMain, bannerTrim);
     } else if (tier === 2) {
-      this.drawFlutteringBanner(ctx, this.wallX - fw * 0.48, baseBottom - fh * 0.68, 26, '#1f5aa6', '#f2c14e');
-      this.drawFlutteringBanner(ctx, this.wallX - 24, baseBottom - fh * 0.46, 22, '#1f5aa6', '#f2c14e');
+      this.drawFlutteringBanner(ctx, this.wallX - fw * 0.48, baseBottom - fh * 0.68, 26, bannerMain, bannerTrim);
+      this.drawFlutteringBanner(ctx, this.wallX - 24, baseBottom - fh * 0.46, 22, bannerMain, bannerTrim);
     } else {
-      this.drawFlutteringBanner(ctx, this.wallX - fw * 0.58, baseBottom - fh * 0.78, 28, '#1f5aa6', '#f2c14e');
-      this.drawFlutteringBanner(ctx, this.wallX - 28, baseBottom - fh * 0.52, 24, '#1f5aa6', '#f2c14e');
+      this.drawFlutteringBanner(ctx, this.wallX - fw * 0.58, baseBottom - fh * 0.78, 28, bannerMain, bannerTrim);
+      this.drawFlutteringBanner(ctx, this.wallX - 28, baseBottom - fh * 0.52, 24, bannerMain, bannerTrim);
+      if (tier === 4) {
+        this.drawFlutteringBanner(ctx, this.wallX - fw * 0.24, baseBottom - fh * 0.72, 26, '#d99b18', '#fff4cc');
+      }
     }
   }
 
@@ -1328,7 +1713,6 @@ export class SiegeBattleEngine {
     const wave1 = Math.sin(this.bannerPhase + x * 0.05) * 4.5;
     const wave2 = Math.cos(this.bannerPhase * 1.2 + x * 0.05) * 6;
     ctx.save();
-    // Wooden flagpole
     ctx.strokeStyle = '#4a3219';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
@@ -1336,7 +1720,6 @@ export class SiegeBattleEngine {
     ctx.lineTo(x, y - 4);
     ctx.stroke();
 
-    // Pennant cloth
     ctx.fillStyle = color;
     ctx.strokeStyle = trim;
     ctx.lineWidth = 1.4;
@@ -1356,46 +1739,54 @@ export class SiegeBattleEngine {
     const tier = getFortressTier(this.state.upgrades.wall);
     const baseBottom = this.roadYMax + 8;
 
-    // 1. Battlement Archers (standing cleanly ON the palisade/stone wall parapet!)
     const archerSheet = this.assets.sheets.archer;
     if (archerSheet) {
       const visibleArchers = Math.min(3, 1 + Math.floor(this.state.upgrades.archers / 12));
       const frame = Math.floor(this.archerAnimTime) % archerSheet.frames;
-      const parapetTop = baseBottom - (tier === 3 ? 132 : tier === 2 ? 114 : 96);
+      const parapetTop = baseBottom - (tier >= 3 ? 132 : tier === 2 ? 114 : 96);
       for (let i = 0; i < visibleArchers; i++) {
         const ax = this.wallX - 58 - i * 24;
         const ay = parapetTop - (i === 1 ? 8 : 0);
-        ctx.drawImage(
-          archerSheet.img,
-          frame * archerSheet.frameW,
-          0,
-          archerSheet.frameW,
-          archerSheet.frameH,
-          ax,
-          ay,
-          42,
-          42
-        );
+        ctx.drawImage(archerSheet.img, frame * archerSheet.frameW, 0, archerSheet.frameW, archerSheet.frameH, ax, ay, 42, 42);
       }
     }
 
-    // 2. Mounted Swivel Ballista
     if (this.state.upgrades.ballista > 0 && this.assets.defenses.ballista) {
-      const bImg = this.assets.defenses.ballista;
       const bx = this.wallX - 42 - this.ballistaRecoil * 5;
-      const by = baseBottom - (tier === 3 ? 102 : tier === 2 ? 90 : 78);
-      ctx.drawImage(bImg, bx, by, 50, 50);
+      const by = baseBottom - (tier >= 3 ? 102 : tier === 2 ? 90 : 78);
+      // Timber parapet swivel mount bracket
+      ctx.fillStyle = '#4e331a';
+      ctx.fillRect(bx + 12, by + 38, 26, 7);
+      ctx.drawImage(this.assets.defenses.ballista, bx, by, 50, 50);
     }
 
-    // 3. Boiling Oil Cauldron
     if (this.state.upgrades.boiling_oil > 0 && this.assets.defenses.oil_cauldron) {
-      const oImg = this.assets.defenses.oil_cauldron;
       const ox = this.wallX - 20;
       const oy = baseBottom - 68;
       ctx.save();
       ctx.translate(ox + 20, oy + 20);
       ctx.rotate(this.oilPourAnim * 0.55);
-      ctx.drawImage(oImg, -20, -20, 40, 40);
+      ctx.drawImage(this.assets.defenses.oil_cauldron, -20, -20, 40, 40);
+      ctx.restore();
+    }
+  }
+
+  private renderStuckArrows(ctx: CanvasRenderingContext2D): void {
+    for (const a of this.stuckArrows) {
+      if (!a.active) continue;
+      const alpha = Math.min(1, (1 - a.life / a.maxLife) * 2);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(a.x, a.y);
+      ctx.rotate(a.rot);
+      ctx.strokeStyle = '#4a3118';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(0, 0);
+      ctx.stroke();
+      ctx.fillStyle = a.flaming ? '#ff922b' : '#fff8e1';
+      ctx.fillRect(-13, -1.8, 3.5, 3.6);
       ctx.restore();
     }
   }
@@ -1405,7 +1796,6 @@ export class SiegeBattleEngine {
     const x = this.supplyCart.x;
     const y = this.supplyCart.y + Math.sin(this.supplyCart.bobPhase) * 2.2;
 
-    // Ground shadow + inviting sunlit golden pulse ring
     ctx.fillStyle = 'rgba(25, 20, 12, 0.3)';
     ctx.beginPath();
     ctx.ellipse(x, this.supplyCart.y + 2, 36, 9, 0, 0, Math.PI * 2);
@@ -1418,20 +1808,18 @@ export class SiegeBattleEngine {
     ctx.ellipse(x, y - 22, 46, 30, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    if (img) {
-      ctx.drawImage(img, x - 44, y - 58, 88, 60);
-    }
+    if (img) ctx.drawImage(img, x - 44, y - 58, 88, 60);
 
-    // Floating TAP badge
+    const badgeX = Math.max(32, Math.min(this.width - 32, x));
     ctx.font = 'bold 10px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#3b2408';
-    ctx.fillRect(x - 28, y - 74, 56, 15);
+    ctx.fillRect(badgeX - 28, y - 74, 56, 15);
     ctx.strokeStyle = '#f2c14e';
     ctx.lineWidth = 1.2;
-    ctx.strokeRect(x - 28, y - 74, 56, 15);
+    ctx.strokeRect(badgeX - 28, y - 74, 56, 15);
     ctx.fillStyle = '#fff5cc';
-    ctx.fillText('TAP LOOT', x, y - 63);
+    ctx.fillText('TAP LOOT', badgeX, y - 63);
   }
 
   private renderKnight(ctx: CanvasRenderingContext2D, k: AllyKnight): void {
@@ -1441,44 +1829,55 @@ export class SiegeBattleEngine {
     ctx.ellipse(k.x, k.y, 18, 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    if (k.elite) {
+      ctx.strokeStyle = 'rgba(255, 215, 70, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(k.x, k.y, 22, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     if (sheet) {
       const frame = Math.floor(k.animTime) % sheet.frames;
-      ctx.drawImage(sheet.img, frame * sheet.frameW, 0, sheet.frameW, sheet.frameH, k.x - 32, k.y - 60, 64, 64);
+      const sz = k.elite ? 70 : 64;
+      ctx.drawImage(sheet.img, frame * sheet.frameW, 0, sheet.frameW, sheet.frameH, k.x - sz * 0.5, k.y - sz + 4, sz, sz);
     }
   }
 
   private renderEnemy(ctx: CanvasRenderingContext2D, e: EnemyEntity): void {
-    // Contact shadow
     ctx.fillStyle = 'rgba(24, 18, 12, 0.32)';
     ctx.beginPath();
     ctx.ellipse(e.x, e.y + 1, e.width * 0.36, e.isBoss ? 12 : 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.save();
+    if (e.isBoss && e.bossWindupTimer > 0) {
+      // Shaking warning aura during War Ram wind-up!
+      ctx.translate((Math.random() - 0.5) * 4, 0);
+      ctx.strokeStyle = 'rgba(255, 75, 45, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(e.x, e.y - e.height * 0.45, e.width * 0.52, e.height * 0.48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (e.isBoss && e.staggerTimer > 0) {
+      ctx.strokeStyle = 'rgba(110, 245, 165, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(e.x, e.y - e.height * 0.45, e.width * 0.5, e.height * 0.46, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     if (e.isBoss) {
-      const bob = e.state === 'march' ? Math.sin(e.animTime * 2) * 2.5 : Math.sin(e.animTime * 4) * 3.5;
+      const bob = e.staggerTimer > 0 ? 0 : e.state === 'march' ? Math.sin(e.animTime * 2) * 2.5 : Math.sin(e.animTime * 4) * 3.5;
       const bossImg = this.assets.bosses[e.kind.replace('boss_', '')];
-      if (bossImg) {
-        ctx.drawImage(bossImg, e.x - e.width * 0.5, e.y - e.height + bob, e.width, e.height);
-      }
+      if (bossImg) ctx.drawImage(bossImg, e.x - e.width * 0.5, e.y - e.height + bob, e.width, e.height);
     } else {
       const sheetKey = e.kind === 'footman' ? 'footman' : e.kind === 'shield' ? 'shield' : 'ram';
       const sheet = this.assets.sheets[sheetKey];
       if (sheet) {
-        // Frames 0-1: march; Frames 2-3: attack!
         const baseFrame = e.state === 'march' ? 0 : 2;
         const frame = baseFrame + (Math.floor(e.animTime) % 2);
-        ctx.drawImage(
-          sheet.img,
-          frame * sheet.frameW,
-          0,
-          sheet.frameW,
-          sheet.frameH,
-          e.x - e.width * 0.5,
-          e.y - e.height,
-          e.width,
-          e.height
-        );
+        ctx.drawImage(sheet.img, frame * sheet.frameW, 0, sheet.frameW, sheet.frameH, e.x - e.width * 0.5, e.y - e.height, e.width, e.height);
       }
     }
 
@@ -1490,7 +1889,6 @@ export class SiegeBattleEngine {
     }
     ctx.restore();
 
-    // Compact enemy HP bar (shown when damaged or boss)
     if (e.hp < e.maxHp || e.isBoss) {
       const bw = e.isBoss ? 88 : 34;
       const bh = e.isBoss ? 7 : 4.5;
@@ -1499,7 +1897,7 @@ export class SiegeBattleEngine {
       const pct = Math.max(0, e.hp / e.maxHp);
       ctx.fillStyle = 'rgba(20, 14, 10, 0.78)';
       ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-      ctx.fillStyle = e.isBoss ? '#e03131' : '#d9480f';
+      ctx.fillStyle = e.staggerTimer > 0 ? '#51cf66' : e.isBoss ? '#e03131' : '#d9480f';
       ctx.fillRect(bx, by, bw * pct, bh);
     }
   }
@@ -1507,19 +1905,20 @@ export class SiegeBattleEngine {
   private renderProjectiles(ctx: CanvasRenderingContext2D): void {
     for (const p of this.projectiles) {
       if (!p.active) continue;
-      // Trail
       if (p.trail.length > 1) {
         ctx.save();
         ctx.beginPath();
         ctx.moveTo(p.trail[0].x, p.trail[0].y);
         for (let i = 1; i < p.trail.length; i++) ctx.lineTo(p.trail[i].x, p.trail[i].y);
         ctx.strokeStyle =
-          p.kind === 'boulder'
+          p.kind === 'boulder' || p.kind === 'bombard'
             ? 'rgba(255, 140, 35, 0.55)'
+            : p.kind === 'fire_arrow'
+            ? 'rgba(255, 160, 40, 0.65)'
             : p.kind === 'bolt'
             ? 'rgba(220, 238, 255, 0.65)'
             : 'rgba(255, 250, 232, 0.55)';
-        ctx.lineWidth = p.kind === 'boulder' ? 6 : p.kind === 'bolt' ? 2.8 : 1.6;
+        ctx.lineWidth = p.kind === 'bombard' ? 7.5 : p.kind === 'boulder' ? 6 : p.kind === 'bolt' ? 2.8 : 1.6;
         ctx.stroke();
         ctx.restore();
       }
@@ -1527,22 +1926,20 @@ export class SiegeBattleEngine {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
-      if (p.kind === 'arrow') {
+      if (p.kind === 'arrow' || p.kind === 'fire_arrow') {
         ctx.strokeStyle = '#4a3118';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(-10, 0);
         ctx.lineTo(7, 0);
         ctx.stroke();
-        // Steel arrowhead
-        ctx.fillStyle = '#dce4ec';
+        ctx.fillStyle = p.kind === 'fire_arrow' ? '#ff922b' : '#dce4ec';
         ctx.beginPath();
         ctx.moveTo(11, 0);
         ctx.lineTo(5, -2.5);
         ctx.lineTo(5, 2.5);
         ctx.closePath();
         ctx.fill();
-        // White fletching
         ctx.fillStyle = '#fff9e6';
         ctx.fillRect(-11, -2.2, 4, 4.4);
       } else if (p.kind === 'bolt') {
@@ -1560,18 +1957,25 @@ export class SiegeBattleEngine {
         ctx.closePath();
         ctx.fill();
       } else {
-        // Flaming or stone siege boulder
-        if (p.kind === 'boulder') {
+        const r = p.kind === 'bombard' ? 9.5 : p.kind === 'stone_cluster' ? 5.5 : 7.5;
+        if (p.kind === 'enemy_boulder') {
+          // Clickable target ring so players know they can tap to intercept!
+          ctx.strokeStyle = '#ffe066';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 17 + Math.sin(this.time * 14) * 2.5, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (p.kind === 'boulder' || p.kind === 'bombard') {
           ctx.fillStyle = 'rgba(255, 130, 30, 0.45)';
           ctx.beginPath();
-          ctx.arc(0, 0, 12, 0, Math.PI * 2);
+          ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.fillStyle = '#5c5852';
-        ctx.strokeStyle = '#2b2824';
+        ctx.fillStyle = p.kind === 'bombard' ? '#3d4048' : '#5c5852';
+        ctx.strokeStyle = '#24211e';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -1609,7 +2013,7 @@ export class SiegeBattleEngine {
       } else {
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (p.kind === 'dust' ? 1 + (1 - alpha) * 0.8 : alpha), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * (p.kind === 'dust' || p.kind === 'smoke' ? 1 + (1 - alpha) * 0.9 : alpha), 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
