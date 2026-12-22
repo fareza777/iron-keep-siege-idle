@@ -24,6 +24,7 @@ interface EnemyEntity {
   active: boolean;
   kind: EnemyKind;
   isBoss: boolean;
+  lane: number; // 0 = top road, 1 = mid road, 2 = bottom road
   x: number;
   y: number;
   laneY: number;
@@ -55,6 +56,7 @@ interface EnemyEntity {
 interface AllyKnight {
   active: boolean;
   elite: boolean;
+  lane: number;
   x: number;
   y: number;
   homeX: number;
@@ -266,6 +268,7 @@ export class SiegeBattleEngine {
         active: false,
         kind: 'footman',
         isBoss: false,
+        lane: 1,
         x: 0,
         y: 0,
         laneY: 0,
@@ -297,6 +300,7 @@ export class SiegeBattleEngine {
       this.knights.push({
         active: false,
         elite: false,
+        lane: i % 3,
         x: 132,
         y: 320,
         homeX: 132 + i * 16,
@@ -382,8 +386,8 @@ export class SiegeBattleEngine {
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     this.wallX = Math.round(w * 0.35);
-    this.roadYMin = Math.round(h * 0.71);
-    this.roadYMax = Math.round(h * 0.83);
+    this.roadYMin = Math.round(h * 0.76);
+    this.roadYMax = Math.round(h * 0.835);
   }
 
   public setupWave(wave: number): void {
@@ -430,14 +434,28 @@ export class SiegeBattleEngine {
 
     const w = this.state.wave;
     const prov = this.state.provinceIndex;
-    const laneY = isBoss
-      ? (this.roadYMin + this.roadYMax) * 0.52
-      : this.roadYMin + Math.random() * (this.roadYMax - this.roadYMin);
+    // Choose the least-crowded of the 3 road lanes (Rams & Bosses hold center siege road)
+    let chosenLane = 1;
+    if (!isBoss && kind !== 'ram') {
+      const counts = [0, 0, 0];
+      for (const other of this.enemies) {
+        if (other.active && !other.isBoss && other.kind !== 'ram') counts[other.lane]++;
+      }
+      const minC = Math.min(counts[0], counts[1], counts[2]);
+      const candidates = [0, 1, 2].filter((l) => counts[l] === minC);
+      chosenLane = candidates[Math.floor(Math.random() * candidates.length)];
+    }
+    const laneCoords = [
+      this.roadYMin,
+      (this.roadYMin + this.roadYMax) * 0.5,
+      this.roadYMax,
+    ];
+    const laneY = laneCoords[chosenLane];
 
     let speed = 38;
-    let range = 18;
-    let ew = 64;
-    let eh = 64;
+    let range = 10;
+    let ew = 56;
+    let eh = 56;
     let attackInterval = 1.15;
     let goldMult = 1;
     let ironChance = 0.25;
@@ -446,8 +464,8 @@ export class SiegeBattleEngine {
       hpMult *= 2.1;
       dmgMult *= 1.15;
       speed = 28;
-      ew = 68;
-      eh = 68;
+      ew = 60;
+      eh = 60;
       goldMult = 1.65;
       ironChance = 0.45;
       this.cb.onChronicleEncounter('enemy_shield');
@@ -455,34 +473,34 @@ export class SiegeBattleEngine {
       hpMult *= 3.4;
       dmgMult *= 2.0;
       speed = 22;
-      ew = 104;
-      eh = 74;
-      range = 24;
+      ew = 92;
+      eh = 66;
+      range = 10;
       attackInterval = 1.65;
       goldMult = 2.6;
       ironChance = 0.85;
       this.cb.onChronicleEncounter('enemy_ram');
     } else if (kind === 'boss_war_ram') {
       speed = 16;
-      ew = 148;
-      eh = 118;
-      range = 28;
+      ew = 134;
+      eh = 108;
+      range = 12;
       attackInterval = 1.9;
       goldMult = 9.0;
       ironChance = 1.0;
     } else if (kind === 'boss_siege_tower') {
       speed = 13;
-      ew = 142;
-      eh = 172;
-      range = 26;
+      ew = 132;
+      eh = 158;
+      range = 12;
       attackInterval = 1.75;
       goldMult = 11.0;
       ironChance = 1.0;
     } else if (kind === 'boss_war_catapult') {
       speed = 15;
-      ew = 146;
-      eh = 124;
-      range = Math.round(this.width * 0.36);
+      ew = 134;
+      eh = 114;
+      range = Math.round(this.width * 0.34);
       attackInterval = 2.5;
       goldMult = 13.0;
       ironChance = 1.0;
@@ -494,7 +512,19 @@ export class SiegeBattleEngine {
     slot.active = true;
     slot.kind = kind;
     slot.isBoss = isBoss;
-    slot.x = spawnXOverride ?? this.width + ew * 0.45 + Math.random() * 18;
+    slot.lane = chosenLane;
+    // Stagger spawn X behind any other enemy already entering this or adjacent lane so spawns never clip!
+    let startX = spawnXOverride ?? this.width + ew * 0.5 + 8;
+    for (const other of this.enemies) {
+      if (other !== slot && other.active) {
+        const sameLane = other.lane === chosenLane;
+        const minSpawnGap = sameLane ? Math.max(46, (other.width + ew) * 0.5) : (other.width + ew) * 0.28;
+        if (other.x > startX - minSpawnGap) {
+          startX = Math.max(startX, other.x + minSpawnGap);
+        }
+      }
+    }
+    slot.x = startX;
     slot.y = laneY;
     slot.laneY = laneY;
     slot.hp = hp;
@@ -693,11 +723,12 @@ export class SiegeBattleEngine {
       }
     }
 
-    // 3. Tap battlefield to loose manual focus arrow & charge Rally Meter!
+    // 3. Tap battlefield to loose manual focus arrow from Watchtower & charge Rally Meter!
     if (x > this.wallX - 15) {
       const dmg = Math.max(4, getWeaponDamage('archers', this.state) * 0.7);
-      const startX = this.wallX - 24;
-      const startY = this.roadYMax - 88;
+      const tower = this.getFortressGeometry().archers[0];
+      const startX = tower.x + 8;
+      const startY = tower.y - tower.sz * 0.52;
       this.launchArcProjectile('arrow', startX, startY, x, Math.max(this.roadYMin - 20, Math.min(this.roadYMax + 10, y)), 0.4, dmg, Math.random() < getCritChance(this.state), 1, 0);
       audio.playArrow();
       this.addRallyCharge(4.5);
@@ -850,26 +881,114 @@ export class SiegeBattleEngine {
     return best;
   }
 
-  /** Exact anchored coordinates for the grounded Trebuchet & its platform across all 4 fortress tiers! */
-  private getTrebuchetLayout(): { platX: number; platY: number; platW: number; platH: number; trebX: number; trebY: number; trebW: number; trebH: number } {
+  /** Exact pixel-verified architectural geometry for every fortress tier (zero wall clipping, archers in towers!). */
+  private getFortressGeometry(): {
+    tier: number;
+    fx: number;
+    fy: number;
+    fw: number;
+    fh: number;
+    baseBottom: number;
+    archers: Array<{ x: number; y: number; sz: number }>;
+    ballista: { x: number; y: number; sz: number };
+    oil: { x: number; y: number; sz: number };
+    treb: { cx: number; deckY: number; tsz: number; pw: number; ph: number; front: boolean };
+    banners: Array<{ x: number; y: number; len: number; color: string; trim: string }>;
+  } {
     const tier = getFortressTier(this.state.upgrades.wall);
+    const key = tier >= 3 ? 'tier3' : tier === 2 ? 'tier2' : 'tier1';
+    const img = this.assets.fortress[key];
     const baseBottom = this.roadYMax + 8;
-    const platW = 92;
-    const platH = 54;
-    // Platform sits solidly on the courtyard floor behind the wall — grounded on every tier!
-    const deckElevation = tier >= 3 ? 72 : tier === 2 ? 58 : 38;
-    const platX = Math.max(4, this.wallX - 112);
-    const platY = baseBottom - deckElevation - platH + 26;
-    const trebW = 76;
-    const trebH = 76;
-    const trebX = platX + (platW - trebW) * 0.5;
-    const trebY = platY - trebH + 20;
-    return { platX, platY, platW, platH, trebX, trebY, trebW, trebH };
+    const fwRatio = tier >= 3 ? 0.47 : tier === 2 ? 0.45 : 0.44;
+    const fw = Math.round(this.width * fwRatio);
+    const fh = img ? Math.round((img.height / img.width) * fw) : 185;
+    const fx = this.wallX - fw + 24;
+    const fy = baseBottom - fh;
+    const pt = (u: number, v: number) => ({ x: Math.round(fx + fw * u), y: Math.round(fy + fh * v) });
+
+    const bannerMain = tier === 4 ? '#a61e1e' : '#1f5aa6';
+    const bannerTrim = '#f5c84c';
+
+    if (tier === 1) {
+      const a0 = pt(0.40, 0.642);
+      const a1 = pt(0.56, 0.745);
+      const a2 = pt(0.87, 0.755);
+      const bal = pt(0.72, 0.735);
+      const oil = pt(0.72, 0.790);
+      const tr = pt(0.13, 0.695);
+      const bn0 = pt(0.34, 0.472);
+      return {
+        tier, fx, fy, fw, fh, baseBottom,
+        archers: [
+          { x: a0.x, y: a0.y, sz: 32 },
+          { x: a1.x, y: a1.y, sz: 30 },
+          { x: a2.x, y: a2.y, sz: 30 },
+        ],
+        ballista: { x: bal.x, y: bal.y, sz: 34 },
+        oil: { x: oil.x, y: oil.y, sz: 24 },
+        treb: { cx: tr.x, deckY: tr.y, tsz: 52, pw: 56, ph: 34, front: false },
+        banners: [{ x: bn0.x, y: bn0.y, len: 20, color: bannerMain, trim: bannerTrim }],
+      };
+    }
+
+    if (tier === 2) {
+      const a0 = pt(0.43, 0.412);
+      const a1 = pt(0.61, 0.652);
+      const a2 = pt(0.85, 0.672);
+      const bal = pt(0.37, 0.715);
+      const oil = pt(0.75, 0.805);
+      const tr = pt(0.12, 0.565);
+      const bn0 = pt(0.25, 0.390);
+      const bn1 = pt(0.76, 0.655);
+      return {
+        tier, fx, fy, fw, fh, baseBottom,
+        archers: [
+          { x: a0.x, y: a0.y, sz: 32 },
+          { x: a1.x, y: a1.y, sz: 32 },
+          { x: a2.x, y: a2.y, sz: 32 },
+        ],
+        ballista: { x: bal.x, y: bal.y, sz: 34 },
+        oil: { x: oil.x, y: oil.y, sz: 24 },
+        treb: { cx: tr.x, deckY: tr.y, tsz: 54, pw: 58, ph: 36, front: false },
+        banners: [
+          { x: bn0.x, y: bn0.y, len: 22, color: bannerMain, trim: bannerTrim },
+          { x: bn1.x, y: bn1.y, len: 18, color: bannerMain, trim: bannerTrim },
+        ],
+      };
+    }
+
+    // Tier 3 & Tier 4 Grand / Imperial Citadel
+    const a0 = pt(0.59, 0.378);
+    const a1 = pt(0.29, 0.298);
+    const a2 = pt(0.85, 0.668);
+    const bal = pt(0.58, 0.642);
+    const oil = pt(0.74, 0.800);
+    const tr = pt(0.31, 0.695);
+    const bn0 = pt(0.17, 0.280);
+    const bn1 = pt(0.48, 0.360);
+    const bn2 = pt(0.76, 0.650);
+    const banners = [
+      { x: bn0.x, y: bn0.y, len: 22, color: bannerMain, trim: bannerTrim },
+      { x: bn1.x, y: bn1.y, len: 20, color: tier === 4 ? '#d99b18' : bannerMain, trim: tier === 4 ? '#fff4cc' : bannerTrim },
+      { x: bn2.x, y: bn2.y, len: 18, color: bannerMain, trim: bannerTrim },
+    ];
+    return {
+      tier, fx, fy, fw, fh, baseBottom,
+      archers: [
+        { x: a0.x, y: a0.y, sz: 32 },
+        { x: a1.x, y: a1.y, sz: 32 },
+        { x: a2.x, y: a2.y, sz: 32 },
+      ],
+      ballista: { x: bal.x, y: bal.y, sz: 34 },
+      oil: { x: oil.x, y: oil.y, sz: 24 },
+      treb: { cx: tr.x, deckY: tr.y, tsz: 50, pw: 52, ph: 30, front: true },
+      banners,
+    };
   }
 
   private getTrebuchetLaunchPos(): { x: number; y: number } {
-    const L = this.getTrebuchetLayout();
-    return { x: L.trebX + L.trebW * 0.62, y: L.trebY + 14 };
+    const g = this.getFortressGeometry();
+    return { x: Math.max(8, g.treb.cx) + g.treb.tsz * 0.22, y: g.treb.deckY - g.treb.tsz + 14 };
   }
 
   private updateDefenses(dt: number): void {
@@ -880,7 +999,8 @@ export class SiegeBattleEngine {
     const critMult = getCritMult(this.state);
     const front = this.findTarget(true);
 
-    // 1. Battlement Archers
+    // 1. Battlement Archers (arrows fire directly from the Watchtower / Tower archers!)
+    const geom = this.getFortressGeometry();
     this.archerAnimTime += dt * (front ? 5.8 * rallySpd : 1.5);
     this.archerTimer -= dt * swift;
     if (this.archerTimer <= 0 && front) {
@@ -888,12 +1008,12 @@ export class SiegeBattleEngine {
       const dmg = getWeaponDamage('archers', this.state);
       const targets = this.enemies.filter((e) => e.active && e.x <= this.width + 20).sort((a, b) => a.x - b.x);
       if (targets.length > 0) {
-        const tier = getFortressTier(this.state.upgrades.wall);
-        const parapetY = this.roadYMax - (tier >= 3 ? 116 : tier === 2 ? 98 : 80);
+        const visibleArchers = Math.min(3, 1 + Math.floor(this.state.upgrades.archers / 12));
         for (let i = 0; i < arrowCount; i++) {
           const tgt = targets[i % targets.length];
-          const sx = this.wallX - 38 + (i % 3) * 14;
-          const sy = parapetY - (i % 2) * 10;
+          const src = geom.archers[i % visibleArchers];
+          const sx = src.x + 8;
+          const sy = src.y - src.sz * 0.52;
           const tx = tgt.x - tgt.speed * 0.24 + (Math.random() - 0.5) * 14;
           const ty = tgt.y - tgt.height * 0.42;
           const isCrit = Math.random() < critChance;
@@ -910,9 +1030,9 @@ export class SiegeBattleEngine {
       if (this.ballistaTimer <= 0 && front) {
         const dmg = getWeaponDamage('ballista', this.state);
         const isCrit = Math.random() < critChance + 0.08;
-        const tier = getFortressTier(this.state.upgrades.wall);
-        const sy = this.roadYMax - (tier >= 3 ? 82 : tier === 2 ? 70 : 58);
-        this.launchLinearBolt(this.wallX - 18, sy, front.x, front.y - front.height * 0.35, isCrit ? dmg * critMult : dmg, isCrit, 3);
+        const sx = geom.ballista.x + 12;
+        const sy = geom.ballista.y - geom.ballista.sz * 0.5;
+        this.launchLinearBolt(sx, sy, front.x, front.y - front.height * 0.35, isCrit ? dmg * critMult : dmg, isCrit, 3);
         this.ballistaRecoil = 1.0;
         audio.playBallista();
         this.ballistaTimer = 1.65;
@@ -981,7 +1101,8 @@ export class SiegeBattleEngine {
           for (let i = 0; i < 2; i++) {
             const tgt = targets[i % targets.length];
             const isCrit = Math.random() < critChance;
-            this.launchArcProjectile('fire_arrow', this.wallX - 64, this.roadYMax - 122, tgt.x - 10, tgt.y - tgt.height * 0.45, 0.55 + i * 0.08, isCrit ? dmg * critMult : dmg, isCrit, 1, 0);
+            const tower = geom.archers[0];
+            this.launchArcProjectile('fire_arrow', tower.x + 8, tower.y - tower.sz * 0.54, tgt.x - 10, tgt.y - tgt.height * 0.45, 0.55 + i * 0.08, isCrit ? dmg * critMult : dmg, isCrit, 1, 0);
           }
           audio.playArrow();
           this.fireArcherTimer = 1.45;
@@ -1026,23 +1147,42 @@ export class SiegeBattleEngine {
     const totalCount = Math.min(this.knights.length, baseCount + eliteCount);
     const baseDmg = getWeaponDamage('knights', this.state);
     const guardDmg = getWeaponDamage('royal_guard', this.state);
+    const laneYs = [this.roadYMin, (this.roadYMin + this.roadYMax) * 0.5, this.roadYMax];
+    // Knight #1 holds Center Road (lane 1), #2 Upper Road (lane 0), #3 Lower Road (lane 2)
+    const knightLaneOrder = [1, 0, 2, 1, 2];
+    const wallFaceX = this.wallX + 24;
 
     for (let i = 0; i < this.knights.length; i++) {
       const k = this.knights[i];
       k.active = i < totalCount;
       if (!k.active) continue;
       k.elite = i >= baseCount;
+      k.lane = knightLaneOrder[i % knightLaneOrder.length];
 
-      k.homeX = this.wallX + 16 + i * 16;
-      k.y = this.roadYMin + 10 + (i % 3) * 16;
+      // Distinct lane Y + staggered diagonal echelon X outside the fortress gate (zero wall or knight overlap!)
+      const tierOffset = Math.floor(i / 3) * 34;
+      const laneEchelon = k.lane === 2 ? 14 : k.lane === 0 ? 0 : 8;
+      k.homeX = wallFaceX + 24 + laneEchelon + tierOffset;
+      k.y = laneYs[k.lane];
       if (k.chargeBoost > 0) k.chargeBoost = Math.max(0, k.chargeBoost - dt);
 
-      const tgt = this.findTarget(true, this.wallX - 5);
-      const engageX = tgt ? Math.min(this.width * 0.56, Math.max(k.homeX, tgt.x - 32)) : k.homeX;
+      // Prefer enemy in this Knight's own lane, fallback to nearest overall
+      let tgt: EnemyEntity | null = null;
+      for (const e of this.enemies) {
+        if (!e.active || e.x < wallFaceX || e.x > this.width + 12) continue;
+        if (e.lane === k.lane && (!tgt || e.x < tgt.x)) tgt = e;
+      }
+      if (!tgt) tgt = this.findTarget(true, wallFaceX);
+
+      // Stop cleanly face-to-face in front of enemy (never walking into or through enemies!)
+      const minStandOff = tgt ? Math.max(40, Math.round(tgt.width * 0.44 + 22)) : 40;
+      const rawEngageX = tgt ? Math.min(this.width * 0.52, Math.max(k.homeX, tgt.x - minStandOff)) : k.homeX;
+      // Never step ahead of the closest enemy's stand-off boundary
+      const engageX = tgt ? Math.min(rawEngageX, Math.max(k.homeX, tgt.x - minStandOff)) : k.homeX;
       const moveSpeed = k.chargeBoost > 0 ? 115 : 58;
       const dx = engageX - k.x;
 
-      if (Math.abs(dx) > 4) {
+      if (Math.abs(dx) > 3) {
         k.x += Math.sign(dx) * Math.min(Math.abs(dx), moveSpeed * dt);
         k.animTime += dt * 6;
       } else {
@@ -1050,12 +1190,11 @@ export class SiegeBattleEngine {
       }
 
       k.attackTimer -= dt;
-      if (tgt && Math.abs(tgt.x - k.x) < 54 && k.attackTimer <= 0) {
+      if (tgt && Math.abs(tgt.x - k.x) <= minStandOff + 24 && k.attackTimer <= 0) {
         const isCrit = Math.random() < getCritChance(this.state);
         const hitDmg = k.elite ? guardDmg : baseDmg;
         const finalDmg = isCrit ? hitDmg * getCritMult(this.state) : hitDmg;
         if (k.elite) {
-          // Royal Guard cleaves nearby enemies!
           for (const e of this.enemies) {
             if (e.active && Math.abs(e.x - k.x) < 68) {
               this.damageEnemy(e, finalDmg, isCrit);
@@ -1072,17 +1211,23 @@ export class SiegeBattleEngine {
   }
 
   private updateEnemies(dt: number): void {
-    for (const e of this.enemies) {
+    // Process enemies left-to-right (closest to wall first) so trailing units keep clean physical spacing!
+    const activeOrdered = this.enemies.filter((e) => e.active).sort((a, b) => a.x - b.x);
+    const placed: EnemyEntity[] = [];
+    const wallFaceX = this.wallX + 24;
+    const activeKnightCount = this.knights.reduce((n, k) => n + (k.active ? 1 : 0), 0);
+
+    for (const e of activeOrdered) {
       if (!e.active) continue;
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 5.5);
       if (e.weakenTimer > 0) e.weakenTimer = Math.max(0, e.weakenTimer - dt);
       if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
       if (e.staggerTimer > 0) {
         e.staggerTimer = Math.max(0, e.staggerTimer - dt);
-        continue; // Staggered Boss is stunned & unable to advance or attack!
+        placed.push(e);
+        continue;
       }
 
-      // Burn-over-time from Fire-Arrow Watchtower
       if (e.burnTimer > 0) {
         e.burnTimer = Math.max(0, e.burnTimer - dt);
         this.damageEnemy(e, e.burnDps * dt, false, true);
@@ -1097,30 +1242,84 @@ export class SiegeBattleEngine {
         e.knockbackVx *= Math.pow(0.08, dt);
       }
 
-      const stopX = this.wallX + e.range;
-      if (e.x > stopX) {
+      // Compute clean physical stop point:
+      // 0. Outer fortress gate face + enemy half-width so NO weapon, shield, or ram clips inside the wall!
+      const wallContactX = wallFaceX + Math.round(e.width * 0.42) + (e.kind === 'boss_war_catapult' ? e.range : 4);
+      let stopX = wallContactX;
+      let blockedByKnight = false;
+
+      // 1. Gate Knights physically block non-boss invaders (zero walking through Knights!)
+      if (!e.isBoss && e.kind !== 'ram') {
+        for (const k of this.knights) {
+          if (!k.active) continue;
+          const guardsThisLane = k.lane === e.lane || (activeKnightCount === 1 && Math.abs(k.y - e.y) <= 22);
+          if (guardsThisLane) {
+            const knightBlockX = k.x + Math.max(40, Math.round(e.width * 0.44 + 22));
+            if (knightBlockX > stopX) {
+              stopX = knightBlockX;
+              blockedByKnight = true;
+            }
+          }
+        }
+      }
+
+      // 2. 2D Physical separation against ALL already-placed enemies ahead (same lane AND diagonal echelon!)
+      let blockedByAlly = false;
+      if (!e.isBoss) {
+        for (const ahead of placed) {
+          const sameLane = ahead.lane === e.lane;
+          const isHeavyAhead = ahead.kind === 'ram' || ahead.isBoss;
+          if (sameLane) {
+            const minGap = Math.max(42, Math.round((ahead.width + e.width) * 0.48));
+            const queueX = ahead.x + minGap;
+            if (queueX > stopX) {
+              stopX = queueX;
+              blockedByAlly = true;
+            }
+          } else if (Math.abs(ahead.lane - e.lane) === 1) {
+            // Diagonal echelon clearance so foreground sprites NEVER stack dead-center over background units or Rams!
+            const minDiagGap = isHeavyAhead
+              ? Math.round((ahead.width + e.width) * 0.36)
+              : Math.round((ahead.width + e.width) * 0.24);
+            if (e.x >= ahead.x - 6 && ahead.x + minDiagGap > stopX) {
+              stopX = ahead.x + minDiagGap;
+              blockedByAlly = true;
+            }
+          }
+        }
+      }
+
+      if (e.x > stopX + 1) {
         e.state = 'march';
         const spdMult = e.slowTimer > 0 ? 0.55 : 1.0;
         e.x = Math.max(stopX, e.x - e.speed * spdMult * dt);
         e.animTime += dt * (e.isBoss ? 3.2 : 5.4);
-        // Rolling wheel dust for Rams & Bosses
         if ((e.kind === 'ram' || e.isBoss) && Math.random() < dt * 6.5) {
           this.spawnParticle('dust', e.x + e.width * 0.25, e.y - 2, 14 + Math.random() * 14, -8 - Math.random() * 12, 4, '#c9b38c', 0.45);
         }
       } else {
+        // Push back cleanly if overlapping
+        if (e.x < stopX) e.x = stopX;
+        // Waiting behind a teammate in queue: brace ready without hitting wall from afar
+        if (blockedByAlly && !blockedByKnight && e.x > wallContactX + 36) {
+          e.state = 'march';
+          e.animTime += dt * 1.6;
+          placed.push(e);
+          continue;
+        }
+
         e.state = 'attack';
         e.animTime += dt * (e.isBoss ? 4.2 : 6.2);
 
-        // Special interactive Boss behaviors!
         if (e.kind === 'boss_war_ram') {
           if (e.bossWindupTimer > 0) {
             e.bossWindupTimer -= dt;
             if (e.bossWindupTimer <= 0) {
-              // Massive ram slam if player didn't stagger it!
               this.hitFortressWall(e.dps * 4.2 * (e.weakenTimer > 0 ? 0.65 : 1), true);
               this.addFloatText('RAM SLAM!', this.wallX + 20, this.roadYMin - 60, '#ff6b6b', 1.3);
               e.bossSpecialCd = 6.2;
             }
+            placed.push(e);
             continue;
           }
           e.bossSpecialCd -= dt;
@@ -1128,15 +1327,15 @@ export class SiegeBattleEngine {
             e.bossWindupTimer = 2.3;
             audio.playBossHorn();
             this.addFloatText('BRACE GATE! STAGGER NOW!', e.x, e.y - e.height - 16, '#ffd43b', 1.18);
+            placed.push(e);
             continue;
           }
         } else if (e.kind === 'boss_siege_tower') {
           e.bossSpecialCd -= dt;
           if (e.bossSpecialCd <= 0) {
             e.bossSpecialCd = 6.5;
-            // Deploy 2 Footmen from Siege Tower ramp!
-            this.spawnEnemy('footman', 0.85, 0.85, false, e.x - 28);
-            this.spawnEnemy('footman', 0.85, 0.85, false, e.x - 10);
+            this.spawnEnemy('footman', 0.85, 0.85, false, e.x - 12);
+            this.spawnEnemy('footman', 0.85, 0.85, false, e.x + 28);
             this.addFloatText('BELFRY REINFORCEMENTS!', e.x, e.y - e.height - 12, '#ffae42', 1.1);
           }
         }
@@ -1147,11 +1346,17 @@ export class SiegeBattleEngine {
           const weakMult = e.weakenTimer > 0 ? 0.72 : 1.0;
           if (e.kind === 'boss_war_catapult') {
             this.launchArcProjectile('enemy_boulder', e.x - 18, e.y - 78, this.wallX - 20, this.roadYMin - 36, 1.35, e.dps * e.attackInterval * weakMult, false, 1, 0);
+          } else if (blockedByKnight) {
+            // Clashing against Gate Knight shield: reduced bleed-through to wall + steel spark!
+            this.spawnParticle('spark', e.x - 24, e.y - 26, (Math.random() - 0.5) * 60, -40, 3, '#ffe8a3', 0.22);
+            this.hitFortressWall(e.dps * e.attackInterval * weakMult * 0.35, false);
           } else {
             this.hitFortressWall(e.dps * e.attackInterval * weakMult, e.isBoss);
           }
         }
       }
+
+      placed.push(e);
     }
   }
 
@@ -1585,32 +1790,23 @@ export class SiegeBattleEngine {
     }
     ctx.restore();
 
-    // 3. Grounded Counterweight Trebuchet on Oak-and-Stone Courtyard Platform (NEVER FLOATING!)
-    if (this.state.upgrades.trebuchet > 0 || this.state.upgrades.mangonel > 0 || this.state.upgrades.siege_mortar > 0) {
-      const L = this.getTrebuchetLayout();
-      // Contact shadow beneath timber platform
-      ctx.fillStyle = 'rgba(24, 20, 14, 0.32)';
-      ctx.beginPath();
-      ctx.ellipse(L.platX + L.platW * 0.5, L.platY + L.platH - 4, L.platW * 0.46, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (this.assets.defenses.treb_platform) {
-        ctx.drawImage(this.assets.defenses.treb_platform, L.platX, L.platY, L.platW, L.platH);
-      }
-      if (this.assets.defenses.trebuchet) {
-        ctx.save();
-        ctx.translate(L.trebX + L.trebW * 0.5, L.trebY + L.trebH * 0.88);
-        ctx.rotate(-this.trebuchetRecoil * 0.24);
-        ctx.drawImage(this.assets.defenses.trebuchet, -L.trebW * 0.5, -L.trebH * 0.88, L.trebW, L.trebH);
-        ctx.restore();
-      }
+    // 3. Grounded Counterweight Trebuchet (Tier 1 & 2 behind wall inside courtyard; Tier 3 & 4 atop stone terrace)
+    const geom = this.getFortressGeometry();
+    const hasHeavySiege = this.state.upgrades.trebuchet > 0 || this.state.upgrades.mangonel > 0 || this.state.upgrades.siege_mortar > 0;
+    if (hasHeavySiege && !geom.treb.front) {
+      this.renderTrebuchet(ctx, geom);
     }
 
-    // 4. Left-Anchored Evolving Fortress Wall & Keep (with Progressive Damage Cracks!)
-    this.renderFortress(ctx);
+    // 4. Left-Anchored Evolving Fortress Wall & Keep
+    this.renderFortress(ctx, geom);
 
-    // 5. Mounted Battlement Archers, Ballista & Boiling Oil Cauldron
-    this.renderMountedDefenses(ctx);
+    // 4b. Tier 3/4 Citadel Stone-Terrace Trebuchet
+    if (hasHeavySiege && geom.treb.front) {
+      this.renderTrebuchet(ctx, geom);
+    }
+
+    // 5. Mounted Tower Archers, Ballista & Boiling Oil Cauldron
+    this.renderMountedDefenses(ctx, geom);
 
     // 6. Stuck Arrows in the Dirt Siege Road
     this.renderStuckArrows(ctx);
@@ -1647,15 +1843,29 @@ export class SiegeBattleEngine {
     ctx.restore();
   }
 
-  private renderFortress(ctx: CanvasRenderingContext2D): void {
-    const tier = getFortressTier(this.state.upgrades.wall);
-    const key = tier >= 3 ? 'tier3' : tier === 2 ? 'tier2' : 'tier1';
+  private renderTrebuchet(ctx: CanvasRenderingContext2D, geom: ReturnType<SiegeBattleEngine['getFortressGeometry']>): void {
+    const t = geom.treb;
+    const platX = Math.max(-6, t.cx - t.pw * 0.5);
+    const platY = t.deckY - 6;
+    const trebX = Math.max(-4, t.cx - t.tsz * 0.5);
+    const trebY = t.deckY - t.tsz + (t.front ? 8 : 5);
+
+    if (!t.front && this.assets.defenses.treb_platform) {
+      ctx.drawImage(this.assets.defenses.treb_platform, platX, platY, t.pw, t.ph);
+    }
+    if (this.assets.defenses.trebuchet) {
+      ctx.save();
+      ctx.translate(trebX + t.tsz * 0.5, trebY + t.tsz * 0.86);
+      ctx.rotate(-this.trebuchetRecoil * 0.22);
+      ctx.drawImage(this.assets.defenses.trebuchet, -t.tsz * 0.5, -t.tsz * 0.86, t.tsz, t.tsz);
+      ctx.restore();
+    }
+  }
+
+  private renderFortress(ctx: CanvasRenderingContext2D, geom: ReturnType<SiegeBattleEngine['getFortressGeometry']>): void {
+    const key = geom.tier >= 3 ? 'tier3' : geom.tier === 2 ? 'tier2' : 'tier1';
     const img = this.assets.fortress[key];
-    const baseBottom = this.roadYMax + 8;
-    const fw = Math.round(this.width * (tier >= 3 ? 0.47 : tier === 2 ? 0.44 : 0.42));
-    const fh = img ? Math.round((img.height / img.width) * fw) : 185;
-    const fx = this.wallX - fw + 24;
-    const fy = baseBottom - fh;
+    const { fx, fy, fw, fh, baseBottom } = geom;
 
     ctx.fillStyle = 'rgba(28, 24, 16, 0.28)';
     ctx.beginPath();
@@ -1689,81 +1899,65 @@ export class SiegeBattleEngine {
     }
     ctx.restore();
 
-    // Fluttering Royal Pennant Banners (Tier 4 Imperial flies gold-and-crimson twin royal standards!)
-    const bannerMain = tier === 4 ? '#a61e1e' : '#1f5aa6';
-    const bannerTrim = '#f5c84c';
-    if (tier === 1) {
-      this.drawFlutteringBanner(ctx, this.wallX - fw * 0.47, baseBottom - fh * 0.56, 24, bannerMain, bannerTrim);
-    } else if (tier === 2) {
-      this.drawFlutteringBanner(ctx, this.wallX - fw * 0.48, baseBottom - fh * 0.68, 26, bannerMain, bannerTrim);
-      this.drawFlutteringBanner(ctx, this.wallX - 24, baseBottom - fh * 0.46, 22, bannerMain, bannerTrim);
-    } else {
-      this.drawFlutteringBanner(ctx, this.wallX - fw * 0.58, baseBottom - fh * 0.78, 28, bannerMain, bannerTrim);
-      this.drawFlutteringBanner(ctx, this.wallX - 28, baseBottom - fh * 0.52, 24, bannerMain, bannerTrim);
-      if (tier === 4) {
-        this.drawFlutteringBanner(ctx, this.wallX - fw * 0.24, baseBottom - fh * 0.72, 26, '#d99b18', '#fff4cc');
-      }
+    // Fluttering Royal Pennant Banners anchored cleanly to watchtower peak / tower merlons!
+    for (const b of geom.banners) {
+      this.drawFlutteringBanner(ctx, b.x, b.y, b.len, b.color, b.trim);
     }
   }
 
-  private drawFlutteringBanner(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, color: string, trim: string): void {
-    const wave1 = Math.sin(this.bannerPhase + x * 0.05) * 4.5;
-    const wave2 = Math.cos(this.bannerPhase * 1.2 + x * 0.05) * 6;
+  private drawFlutteringBanner(ctx: CanvasRenderingContext2D, x: number, baseY: number, len: number, color: string, trim: string): void {
+    const topY = baseY - 18;
+    const wave1 = Math.sin(this.bannerPhase + x * 0.05) * 3.8;
+    const wave2 = Math.cos(this.bannerPhase * 1.2 + x * 0.05) * 5.0;
     ctx.save();
     ctx.strokeStyle = '#4a3219';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.moveTo(x, y + 18);
-    ctx.lineTo(x, y - 4);
+    ctx.moveTo(x, baseY + 1);
+    ctx.lineTo(x, topY);
     ctx.stroke();
 
     ctx.fillStyle = color;
     ctx.strokeStyle = trim;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.moveTo(x, y - 2);
-    ctx.quadraticCurveTo(x + len * 0.5, y - 4 + wave1, x + len, y + 2 + wave2);
-    ctx.lineTo(x + len * 0.78, y + 6 + wave2 * 0.7);
-    ctx.lineTo(x + len, y + 11 + wave2);
-    ctx.quadraticCurveTo(x + len * 0.5, y + 8 + wave1, x, y + 10);
+    ctx.moveTo(x, topY + 1);
+    ctx.quadraticCurveTo(x + len * 0.5, topY - 1 + wave1, x + len, topY + 3 + wave2);
+    ctx.lineTo(x + len * 0.78, topY + 6 + wave2 * 0.7);
+    ctx.lineTo(x + len, topY + 10 + wave2);
+    ctx.quadraticCurveTo(x + len * 0.5, topY + 8 + wave1, x, topY + 10);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
   }
 
-  private renderMountedDefenses(ctx: CanvasRenderingContext2D): void {
-    const tier = getFortressTier(this.state.upgrades.wall);
-    const baseBottom = this.roadYMax + 8;
-
+  private renderMountedDefenses(ctx: CanvasRenderingContext2D, geom: ReturnType<SiegeBattleEngine['getFortressGeometry']>): void {
     const archerSheet = this.assets.sheets.archer;
     if (archerSheet) {
       const visibleArchers = Math.min(3, 1 + Math.floor(this.state.upgrades.archers / 12));
       const frame = Math.floor(this.archerAnimTime) % archerSheet.frames;
-      const parapetTop = baseBottom - (tier >= 3 ? 132 : tier === 2 ? 114 : 96);
       for (let i = 0; i < visibleArchers; i++) {
-        const ax = this.wallX - 58 - i * 24;
-        const ay = parapetTop - (i === 1 ? 8 : 0);
-        ctx.drawImage(archerSheet.img, frame * archerSheet.frameW, 0, archerSheet.frameW, archerSheet.frameH, ax, ay, 42, 42);
+        const slot = geom.archers[i];
+        const ax = slot.x - slot.sz * 0.5;
+        const ay = slot.y - slot.sz + 4;
+        ctx.drawImage(archerSheet.img, frame * archerSheet.frameW, 0, archerSheet.frameW, archerSheet.frameH, ax, ay, slot.sz, slot.sz);
       }
     }
 
     if (this.state.upgrades.ballista > 0 && this.assets.defenses.ballista) {
-      const bx = this.wallX - 42 - this.ballistaRecoil * 5;
-      const by = baseBottom - (tier >= 3 ? 102 : tier === 2 ? 90 : 78);
-      // Timber parapet swivel mount bracket
-      ctx.fillStyle = '#4e331a';
-      ctx.fillRect(bx + 12, by + 38, 26, 7);
-      ctx.drawImage(this.assets.defenses.ballista, bx, by, 50, 50);
+      const b = geom.ballista;
+      const bx = b.x - b.sz * 0.5 - this.ballistaRecoil * 3.5;
+      const by = b.y - b.sz + 6;
+      ctx.drawImage(this.assets.defenses.ballista, bx, by, b.sz, b.sz);
     }
 
     if (this.state.upgrades.boiling_oil > 0 && this.assets.defenses.oil_cauldron) {
-      const ox = this.wallX - 20;
-      const oy = baseBottom - 68;
+      const o = geom.oil;
       ctx.save();
-      ctx.translate(ox + 20, oy + 20);
-      ctx.rotate(this.oilPourAnim * 0.55);
-      ctx.drawImage(this.assets.defenses.oil_cauldron, -20, -20, 40, 40);
+      ctx.translate(o.x, o.y);
+      ctx.rotate(this.oilPourAnim * 0.5);
+      ctx.drawImage(this.assets.defenses.oil_cauldron, -o.sz * 0.5, -o.sz * 0.5, o.sz, o.sz);
       ctx.restore();
     }
   }
@@ -1836,7 +2030,7 @@ export class SiegeBattleEngine {
 
     if (sheet) {
       const frame = Math.floor(k.animTime) % sheet.frames;
-      const sz = k.elite ? 70 : 64;
+      const sz = k.elite ? 64 : 58;
       ctx.drawImage(sheet.img, frame * sheet.frameW, 0, sheet.frameW, sheet.frameH, k.x - sz * 0.5, k.y - sz + 4, sz, sz);
     }
   }
