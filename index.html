@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#3A2C1F" />
+    <title>Iron Keep: Siege Idle</title>
+    <link rel="icon" type="image/png" href="./assets/sprites/app_icon.png" />
+  </head>
+  <body>
+    <div id="app-shell">
+      <!-- SEQUENTIAL DUAL SPLASH SCREEN (1: Game Title -> 2: Official F7 Developer Brand) -->
+      <div id="splash-overlay" class="splash-overlay">
+        <div id="splash-game" class="splash-stage active">
+          <div class="splash-game-card">
+            <img src="./assets/sprites/game_logo.png" alt="Iron Keep: Siege Idle" class="splash-game-logo" />
+            <p class="splash-tagline">Hold the Ramparts. Forge the Citadel.</p>
+            <div class="splash-load-wrap">
+              <div class="splash-bar-frame">
+                <div id="splash-load-fill" class="splash-bar-fill" style="width: 12%"></div>
+              </div>
+              <div id="splash-load-label" class="splash-load-label">Mustering Garrison... 12%</div>
+            </div>
+            <div class="splash-hint">Tap anywhere to continue</div>
+          </div>
+        </div>
+        <div id="splash-f7" class="splash-stage">
+          <video
+            id="f7-splash-video"
+            class="f7-video"
+            playsinline
+            muted
+            preload="auto"
+            poster="./assets/brand/f7_splash_final_portrait.png"
+          >
+            <source src="./assets/brand/f7_splash_portrait_silent.mp4" type="video/mp4" />
+          </video>
+          <div class="splash-f7-skip">Tap to skip</div>
+        </div>
+      </div>
+
+      <!-- MAIN PORTRAIT GAME LAYOUT -->
+      <main id="game-root" class="game-root">
+        <!-- TOP ~57%: LIVE FULL-ANIMATION MEDIEVAL SIEGE DIORAMA -->
+        <section id="battlefield-stage" class="battlefield-stage">
+          <canvas id="battle-canvas"></canvas>
+
+          <!-- TOP FLOATING HUD RIBBON -->
+          <header class="hud-top">
+            <div class="hud-resources panel-iron-slim">
+              <div class="res-pill" title="Gold Treasury">
+                <img src="./assets/sprites/icon_gold.png" alt="Gold" class="ico-sm" />
+                <span id="hud-gold">30</span>
+              </div>
+              <div class="res-pill" title="Forged Iron Ingots">
+                <img src="./assets/sprites/icon_iron.png" alt="Iron" class="ico-sm" />
+                <span id="hud-iron">6</span>
+              </div>
+              <div class="res-pill" title="Royal Seals (Prestige)">
+                <img src="./assets/sprites/icon_seal.png" alt="Seals" class="ico-sm" />
+                <span id="hud-seals">0</span>
+              </div>
+            </div>
+
+            <div class="hud-actions">
+              <button id="btn-speed" class="btn-mini-iron" title="Battle Speed">1x</button>
+              <button id="btn-daily" class="btn-mini-gold" title="7-Day Daily Rewards">
+                <span>Daily</span>
+                <span id="badge-daily" class="notif-dot hidden"></span>
+              </button>
+              <button id="btn-shop" class="btn-mini-gold" title="Royal Store & Remove Ads">Store</button>
+              <button id="btn-settings" class="btn-mini-iron" title="Settings & About">Menu</button>
+            </div>
+          </header>
+
+          <!-- WAVE BANNER + WALL INTEGRITY BARS -->
+          <div class="hud-status-row">
+            <div class="wave-badge panel-iron-slim">
+              <div id="hud-province" class="prov-label">Green Valley Keep</div>
+              <div class="wave-line">
+                <strong id="hud-wave">Wave 1</strong>
+                <span id="hud-remaining">8 left</span>
+                <span id="hud-dps" class="dps-chip">0 DPS</span>
+              </div>
+            </div>
+            <div class="wall-bar-wrap">
+              <div class="bar-label-row">
+                <span>Wall Integrity</span>
+                <span id="hud-wall-text">140 / 140</span>
+              </div>
+              <div class="bar-9slice">
+                <div id="hud-wall-fill" class="bar-fill-wall" style="width: 100%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BOSS SIEGE ENGINE WARNING BAR (Hidden unless Boss Active) -->
+          <div id="boss-banner" class="boss-banner hidden">
+            <div class="boss-title-row">
+              <span id="boss-name">IRONCLAD WAR RAM</span>
+              <span class="boss-tag">BOSS SIEGE</span>
+            </div>
+            <div class="bar-9slice">
+              <div id="boss-hp-fill" class="bar-fill-boss" style="width: 100%"></div>
+            </div>
+          </div>
+
+          <!-- EMERGENCY WALL REPAIR REWARDED AD PILL (Shows when wall < 55%) -->
+          <button id="btn-repair-ad" class="repair-ad-pill hidden">
+            <span>Mend Wall 100% (Ad)</span>
+          </button>
+
+          <!-- TACTICAL COMMAND STRIP -->
+          <div class="tactical-strip">
+            <button id="tac-arrow_storm" class="btn-tactical" data-tac="arrow_storm">
+              <img src="./assets/sprites/icon_bow.png" alt="Arrow Storm" class="ico-tac" />
+              <div class="tac-meta">
+                <span class="tac-name">Arrow Storm</span>
+                <span class="tac-cd" id="cd-arrow_storm">READY</span>
+              </div>
+            </button>
+            <button id="tac-trebuchet_barrage" class="btn-tactical" data-tac="trebuchet_barrage">
+              <img src="./assets/sprites/icon_trebuchet.png" alt="Trebuchet Barrage" class="ico-tac" />
+              <div class="tac-meta">
+                <span class="tac-name">Barrage</span>
+                <span class="tac-cd" id="cd-trebuchet_barrage">READY</span>
+              </div>
+            </button>
+            <button id="tac-knight_charge" class="btn-tactical" data-tac="knight_charge">
+              <img src="./assets/sprites/icon_knight.png" alt="Knight Charge" class="ico-tac" />
+              <div class="tac-meta">
+                <span class="tac-name">Charge</span>
+                <span class="tac-cd" id="cd-knight_charge">READY</span>
+              </div>
+            </button>
+          </div>
+
+          <!-- TOAST NOTIFICATION HOST -->
+          <div id="toast-host" class="toast-host"></div>
+        </section>
+
+        <!-- BOTTOM ~43%: CUSTOM BLENDER-BAKED 9-SLICE MEDIEVAL CONTROL DOCK -->
+        <section id="control-dock" class="control-dock panel-stone-9slice">
+          <nav class="dock-tabs">
+            <button class="dock-tab active" data-tab="fortress">
+              <img src="./assets/sprites/icon_wall.png" alt="" class="ico-tab" />
+              <span>Fortress</span>
+            </button>
+            <button class="dock-tab" data-tab="garrison">
+              <img src="./assets/sprites/icon_seal.png" alt="" class="ico-tab" />
+              <span>Garrison</span>
+            </button>
+            <button class="dock-tab" data-tab="armory">
+              <img src="./assets/sprites/icon_gear.png" alt="" class="ico-tab" />
+              <span>Armory</span>
+              <span id="badge-armory" class="notif-dot hidden"></span>
+            </button>
+            <button class="dock-tab" data-tab="chronicles">
+              <img src="./assets/sprites/icon_knight.png" alt="" class="ico-tab" />
+              <span>Chronicles</span>
+              <span id="badge-chronicles" class="notif-dot hidden"></span>
+            </button>
+          </nav>
+
+          <div id="dock-body" class="dock-body"></div>
+        </section>
+
+        <!-- POLICY-COMPLIANT ADMOB BANNER DOCK (SAFE-AREA PROTECTED) -->
+        <footer id="admob-banner-dock" class="admob-banner-dock">
+          <div class="admob-banner-inner">
+            <span class="ad-pill-tag">AD</span>
+            <span class="ad-banner-copy">Google AdMob Banner (SafeArea Protected)</span>
+            <button id="btn-banner-remove" class="ad-remove-link">Remove Ads</button>
+          </div>
+        </footer>
+      </main>
+
+      <!-- MODAL LAYER (Onboarding, Daily Rewards, Offline Treasury, Boss Chest, Settings/About/Shop) -->
+      <div id="modal-backdrop" class="modal-backdrop hidden">
+        <div id="modal-card" class="modal-card panel-stone-9slice"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

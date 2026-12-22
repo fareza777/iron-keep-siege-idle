@@ -1,0 +1,61 @@
+{
+  "version": "1.0.0",
+  "style": "High-Craft 2D Hand-Painted Historical Medieval (Sunlit Daylight Light Mode)",
+  "gui9Slice": {
+    "panelStone": { "path": "assets/ui/panel_stone_9slice.png", "width": 256, "height": 256, "slice": 34 },
+    "panelParchment": { "path": "assets/ui/panel_parchment_9slice.png", "width": 256, "height": 256, "slice": 30 },
+    "panelDarkIron": { "path": "assets/ui/panel_dark_iron_9slice.png", "width": 256, "height": 256, "slice": 34 },
+    "btnGold": { "path": "assets/ui/btn_shield_gold_9slice.png", "width": 256, "height": 128, "slice": 28 },
+    "btnIron": { "path": "assets/ui/btn_shield_iron_9slice.png", "width": 256, "height": 128, "slice": 28 },
+    "btnCrimson": { "path": "assets/ui/btn_shield_crimson_9slice.png", "width": 256, "height": 128, "slice": 28 },
+    "barFrame": { "path": "assets/ui/bar_frame_9slice.png", "width": 256, "height": 64, "slice": 18 },
+    "tabActive": { "path": "assets/ui/tab_banner_active.png", "width": 192, "height": 96, "slice": 24 },
+    "tabIdle": { "path": "assets/ui/tab_banner_idle.png", "width": 192, "height": 96, "slice": 24 }
+  },
+  "backgrounds": {
+    "green_valley": "assets/sprites/bg_green_valley.png",
+    "coastal_fort": "assets/sprites/bg_coastal_fort.png",
+    "mountain_pass": "assets/sprites/bg_mountain_pass.png",
+    "desert_citadel": "assets/sprites/bg_desert_citadel.png"
+  },
+  "fortress": {
+    "tier1": "assets/sprites/fortress_tier1.png",
+    "tier2": "assets/sprites/fortress_tier2.png",
+    "tier3": "assets/sprites/fortress_tier3.png"
+  },
+  "defenses": {
+    "trebuchet": "assets/sprites/weapon_trebuchet.png",
+    "ballista": "assets/sprites/weapon_ballista.png",
+    "oil_cauldron": "assets/sprites/weapon_oil.png",
+    "supply_cart": "assets/sprites/prop_supply_cart.png"
+  },
+  "sheets": {
+    "archer": { "path": "assets/sprites/unit_archer_sheet.png", "frames": 4, "frameW": 128, "frameH": 128 },
+    "knight": { "path": "assets/sprites/unit_knight_sheet.png", "frames": 4, "frameW": 128, "frameH": 128 },
+    "footman": { "path": "assets/sprites/enemy_footman_sheet.png", "frames": 4, "frameW": 128, "frameH": 128 },
+    "shield": { "path": "assets/sprites/enemy_shield_sheet.png", "frames": 4, "frameW": 128, "frameH": 128 },
+    "ram": { "path": "assets/sprites/enemy_ram_sheet.png", "frames": 4, "frameW": 192, "frameH": 128 }
+  },
+  "bosses": {
+    "war_ram": "assets/sprites/boss_war_ram.png",
+    "siege_tower": "assets/sprites/boss_siege_tower.png",
+    "war_catapult": "assets/sprites/boss_war_catapult.png"
+  },
+  "icons": {
+    "gold": "assets/sprites/icon_gold.png",
+    "iron": "assets/sprites/icon_iron.png",
+    "seal": "assets/sprites/icon_seal.png",
+    "wall": "assets/sprites/icon_wall.png",
+    "bow": "assets/sprites/icon_bow.png",
+    "trebuchet": "assets/sprites/icon_trebuchet.png",
+    "knight": "assets/sprites/icon_knight.png",
+    "gear": "assets/sprites/icon_gear.png"
+  },
+  "brand": {
+    "gameLogo": "assets/sprites/game_logo.png",
+    "appIcon": "assets/sprites/app_icon.png",
+    "f7SplashVideo": "assets/brand/f7_splash_portrait_silent.mp4",
+    "f7SplashPoster": "assets/brand/f7_splash_final_portrait.png",
+    "f7MarkSvg": "assets/brand/f7_mark.svg"
+  }
+}

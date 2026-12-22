@@ -1,0 +1,17 @@
+{
+  "appId": "com.f7developer.ironkeepsiege",
+  "appName": "Iron Keep: Siege Idle",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#07060C",
+    "captureInput": true
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DARK",
+      "backgroundColor": "#3A2C1F"
+    }
+  }
+}
