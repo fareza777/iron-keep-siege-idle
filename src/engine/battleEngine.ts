@@ -454,8 +454,8 @@ export class SiegeBattleEngine {
 
     let speed = 38;
     let range = 10;
-    let ew = 56;
-    let eh = 56;
+    let ew = 54;
+    let eh = 54;
     let attackInterval = 1.15;
     let goldMult = 1;
     let ironChance = 0.25;
@@ -464,8 +464,8 @@ export class SiegeBattleEngine {
       hpMult *= 2.1;
       dmgMult *= 1.15;
       speed = 28;
-      ew = 60;
-      eh = 60;
+      ew = 48;
+      eh = 48;
       goldMult = 1.65;
       ironChance = 0.45;
       this.cb.onChronicleEncounter('enemy_shield');
@@ -473,8 +473,8 @@ export class SiegeBattleEngine {
       hpMult *= 3.4;
       dmgMult *= 2.0;
       speed = 22;
-      ew = 92;
-      eh = 66;
+      ew = 106;
+      eh = 74;
       range = 10;
       attackInterval = 1.65;
       goldMult = 2.6;
@@ -482,24 +482,24 @@ export class SiegeBattleEngine {
       this.cb.onChronicleEncounter('enemy_ram');
     } else if (kind === 'boss_war_ram') {
       speed = 16;
-      ew = 134;
-      eh = 108;
+      ew = 128;
+      eh = 102;
       range = 12;
       attackInterval = 1.9;
       goldMult = 9.0;
       ironChance = 1.0;
     } else if (kind === 'boss_siege_tower') {
       speed = 13;
-      ew = 132;
-      eh = 158;
+      ew = 116;
+      eh = 138;
       range = 12;
       attackInterval = 1.75;
       goldMult = 11.0;
       ironChance = 1.0;
     } else if (kind === 'boss_war_catapult') {
       speed = 15;
-      ew = 134;
-      eh = 114;
+      ew = 126;
+      eh = 108;
       range = Math.round(this.width * 0.34);
       attackInterval = 2.5;
       goldMult = 13.0;
@@ -920,9 +920,9 @@ export class SiegeBattleEngine {
       return {
         tier, fx, fy, fw, fh, baseBottom,
         archers: [
-          { x: a0.x, y: a0.y, sz: 32 },
-          { x: a1.x, y: a1.y, sz: 30 },
-          { x: a2.x, y: a2.y, sz: 30 },
+          { x: a0.x, y: a0.y, sz: 38 },
+          { x: a1.x, y: a1.y, sz: 38 },
+          { x: a2.x, y: a2.y, sz: 38 },
         ],
         ballista: { x: bal.x, y: bal.y, sz: 34 },
         oil: { x: oil.x, y: oil.y, sz: 24 },
@@ -943,9 +943,9 @@ export class SiegeBattleEngine {
       return {
         tier, fx, fy, fw, fh, baseBottom,
         archers: [
-          { x: a0.x, y: a0.y, sz: 32 },
-          { x: a1.x, y: a1.y, sz: 32 },
-          { x: a2.x, y: a2.y, sz: 32 },
+          { x: a0.x, y: a0.y, sz: 38 },
+          { x: a1.x, y: a1.y, sz: 38 },
+          { x: a2.x, y: a2.y, sz: 38 },
         ],
         ballista: { x: bal.x, y: bal.y, sz: 34 },
         oil: { x: oil.x, y: oil.y, sz: 24 },
@@ -975,9 +975,9 @@ export class SiegeBattleEngine {
     return {
       tier, fx, fy, fw, fh, baseBottom,
       archers: [
-        { x: a0.x, y: a0.y, sz: 32 },
-        { x: a1.x, y: a1.y, sz: 32 },
-        { x: a2.x, y: a2.y, sz: 32 },
+        { x: a0.x, y: a0.y, sz: 38 },
+        { x: a1.x, y: a1.y, sz: 38 },
+        { x: a2.x, y: a2.y, sz: 38 },
       ],
       ballista: { x: bal.x, y: bal.y, sz: 34 },
       oil: { x: oil.x, y: oil.y, sz: 24 },
@@ -1994,23 +1994,23 @@ export class SiegeBattleEngine {
 
     const pulse = 0.55 + Math.sin(this.time * 6) * 0.3;
     ctx.strokeStyle = `rgba(255, 215, 64, ${pulse})`;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.ellipse(x, y - 22, 46, 30, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y - 18, 38, 24, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    if (img) ctx.drawImage(img, x - 44, y - 58, 88, 60);
+    if (img) ctx.drawImage(img, x - 36, y - 46, 72, 48);
 
     const badgeX = Math.max(32, Math.min(this.width - 32, x));
-    ctx.font = 'bold 10px Georgia, serif';
+    ctx.font = 'bold 9.5px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#3b2408';
-    ctx.fillRect(badgeX - 28, y - 74, 56, 15);
+    ctx.fillRect(badgeX - 26, y - 62, 52, 14);
     ctx.strokeStyle = '#f2c14e';
     ctx.lineWidth = 1.2;
-    ctx.strokeRect(badgeX - 28, y - 74, 56, 15);
+    ctx.strokeRect(badgeX - 26, y - 62, 52, 14);
     ctx.fillStyle = '#fff5cc';
-    ctx.fillText('TAP LOOT', badgeX, y - 63);
+    ctx.fillText('TAP LOOT', badgeX, y - 52);
   }
 
   private renderKnight(ctx: CanvasRenderingContext2D, k: AllyKnight): void {
@@ -2030,7 +2030,7 @@ export class SiegeBattleEngine {
 
     if (sheet) {
       const frame = Math.floor(k.animTime) % sheet.frames;
-      const sz = k.elite ? 64 : 58;
+      const sz = k.elite ? 60 : 56;
       ctx.drawImage(sheet.img, frame * sheet.frameW, 0, sheet.frameW, sheet.frameH, k.x - sz * 0.5, k.y - sz + 4, sz, sz);
     }
   }
