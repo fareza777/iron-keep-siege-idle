@@ -1,343 +1,248 @@
-import { SettingsState } from './types';
+import { SettingsState, TacticalId } from './types';
 
 /**
- * Historical Medieval Non-Musical Web Audio Synthesizer
- * Strictly NO musical instruments or BGM — purely outdoor wind/flapping-banner ambience
- * and crisp procedural medieval combat & UI sound effects (wood, steel, bowstrings, stone impacts).
+ * Studio ElevenLabs Audio Engine for Iron Keep: Siege Idle
+ * - High-craft ElevenLabs Foley SFX (bowstrings, ballista, boulder impacts, steel clashes, anvil, coins)
+ * - Pure sunlit outdoor wind & fluttering banner ambience (strictly NO musical instruments / BGM)
+ * - Dramatic ElevenLabs Narrator & Warrior Voiceovers (George & Harry)
+ * - Smart limiter, pitch micro-variation, and seamless Web Audio decoding
  */
 class MedievalAudioEngine {
   private ctx: AudioContext | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
-  private windGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
-  private windStarted = false;
+  private voGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
+  private buffers = new Map<string, AudioBuffer>();
+  private loadingStarted = false;
+  private windSource: AudioBufferSourceNode | null = null;
+  private activeVoSource: AudioBufferSourceNode | null = null;
+  private lastPlayedMs = new Map<string, number>();
+
   private settings: SettingsState = {
     theme: 'light',
     sfxEnabled: true,
     ambienceEnabled: true,
-    sfxVolume: 0.75,
-    ambienceVolume: 0.4,
+    sfxVolume: 0.8,
+    ambienceVolume: 0.35,
     floatingNumbers: true,
     screenShake: true,
   };
-  private lastShotMs = 0;
+
+  private readonly AUDIO_FILES: Record<string, string> = {
+    // Foley SFX (Non-musical)
+    wind: './assets/audio/sfx_wind_ambience.mp3',
+    arrow: './assets/audio/sfx_arrow_volley.mp3',
+    ballista: './assets/audio/sfx_ballista.mp3',
+    boulder: './assets/audio/sfx_boulder_impact.mp3',
+    steel: './assets/audio/sfx_steel_clash.mp3',
+    wall: './assets/audio/sfx_wall_ram.mp3',
+    oil: './assets/audio/sfx_oil_sizzle.mp3',
+    horn: './assets/audio/sfx_boss_horn.mp3',
+    coin: './assets/audio/sfx_coin_loot.mp3',
+    upgrade: './assets/audio/sfx_upgrade_forge.mp3',
+    click: './assets/audio/sfx_ui_click.mp3',
+    // Voiceovers (George & Harry)
+    vo_intro: './assets/audio/vo_intro_cinematic.mp3',
+    vo_boss_ram: './assets/audio/vo_boss_ram.mp3',
+    vo_boss_tower: './assets/audio/vo_boss_tower.mp3',
+    vo_boss_catapult: './assets/audio/vo_boss_catapult.mp3',
+    vo_arrow_storm: './assets/audio/vo_arrow_storm.mp3',
+    vo_trebuchet: './assets/audio/vo_trebuchet.mp3',
+    vo_knight_charge: './assets/audio/vo_knight_charge.mp3',
+    vo_rally: './assets/audio/vo_rally.mp3',
+    vo_victory: './assets/audio/vo_victory.mp3',
+  };
 
   public applySettings(s: SettingsState): void {
     this.settings = { ...s };
     if (this.sfxGain) {
       this.sfxGain.gain.value = s.sfxEnabled ? s.sfxVolume : 0;
     }
+    if (this.voGain) {
+      this.voGain.gain.value = s.sfxEnabled ? Math.min(1.0, s.sfxVolume * 1.15) : 0;
+    }
     if (this.windGain) {
-      this.windGain.gain.value = s.ambienceEnabled ? s.ambienceVolume * 0.22 : 0;
+      this.windGain.gain.value = s.ambienceEnabled ? s.ambienceVolume * 0.45 : 0;
     }
   }
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
     if (!this.ctx) {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return;
       this.ctx = new AC();
       this.sfxGain = this.ctx.createGain();
       this.sfxGain.connect(this.ctx.destination);
+      this.voGain = this.ctx.createGain();
+      this.voGain.connect(this.ctx.destination);
       this.windGain = this.ctx.createGain();
       this.windGain.connect(this.ctx.destination);
-      this.buildNoiseBuffer();
       this.applySettings(this.settings);
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
-    if (!this.windStarted && this.ctx && this.noiseBuffer && this.windGain) {
-      this.startOutdoorWindAmbience();
+    if (!this.loadingStarted) {
+      this.loadingStarted = true;
+      this.preloadBuffers();
+    } else if (!this.windSource && this.buffers.has('wind')) {
+      this.startWindLoop();
     }
   }
 
-  private buildNoiseBuffer(): void {
+  private async preloadBuffers(): Promise<void> {
     if (!this.ctx) return;
-    const sr = this.ctx.sampleRate;
-    const len = sr * 3;
-    const buf = this.ctx.createBuffer(1, len, sr);
-    const data = buf.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < len; i++) {
-      const white = Math.random() * 2 - 1;
-      // Soft pink-ish breeze spectrum
-      b0 = 0.997 * b0 + white * 0.029;
-      b1 = 0.985 * b1 + white * 0.032;
-      b2 = 0.950 * b2 + white * 0.048;
-      data[i] = (b0 + b1 + b2 + white * 0.14) * 0.45;
-    }
-    this.noiseBuffer = buf;
+    const entries = Object.entries(this.AUDIO_FILES);
+    await Promise.all(
+      entries.map(async ([key, url]) => {
+        try {
+          const resp = await fetch(url);
+          if (!resp.ok) return;
+          const arr = await resp.arrayBuffer();
+          if (!this.ctx) return;
+          const decoded = await this.ctx.decodeAudioData(arr);
+          this.buffers.set(key, decoded);
+          if (key === 'wind' && !this.windSource) {
+            this.startWindLoop();
+          }
+        } catch {
+          // Graceful silence if offline/unavailable
+        }
+      })
+    );
   }
 
-  private startOutdoorWindAmbience(): void {
-    if (!this.ctx || !this.noiseBuffer || !this.windGain) return;
-    this.windStarted = true;
+  private startWindLoop(): void {
+    if (!this.ctx || !this.windGain || this.windSource) return;
+    const buf = this.buffers.get('wind');
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.connect(this.windGain);
+    src.start(0);
+    this.windSource = src;
+  }
+
+  private playBuffer(key: string, minGapMs: number, volume = 1.0, pitchJitter = 0.06, isVO = false): void {
+    if (!this.settings.sfxEnabled) return;
+    this.unlock();
+    if (!this.ctx || this.ctx.state === 'suspended') return;
+
+    const now = performance.now();
+    const prev = this.lastPlayedMs.get(key) || 0;
+    if (now - prev < minGapMs) return;
+    this.lastPlayedMs.set(key, now);
+
+    const buf = this.buffers.get(key);
+    if (!buf) return;
+
+    const dest = isVO ? this.voGain : this.sfxGain;
+    if (!dest) return;
+
+    if (isVO) {
+      this.stopVO();
+    }
 
     const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    src.loop = true;
+    src.buffer = buf;
+    if (!isVO && pitchJitter > 0) {
+      src.playbackRate.value = 1 + (Math.random() * 2 - 1) * pitchJitter;
+    }
 
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 340;
-    filter.Q.value = 1.4;
+    const g = this.ctx.createGain();
+    g.gain.value = volume;
+    src.connect(g);
+    g.connect(dest);
+    src.start(0);
 
-    // Gentle breeze gust LFO
-    const lfo = this.ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.value = 0.14;
-    const lfoGain = this.ctx.createGain();
-    lfoGain.gain.value = 140;
-    lfo.connect(lfoGain);
-    lfoGain.connect(filter.frequency);
-
-    src.connect(filter);
-    filter.connect(this.windGain);
-    src.start();
-    lfo.start();
+    if (isVO) {
+      this.activeVoSource = src;
+      src.onended = () => {
+        if (this.activeVoSource === src) this.activeVoSource = null;
+      };
+    }
   }
 
-  private ready(): boolean {
-    if (!this.settings.sfxEnabled || !this.ctx || !this.sfxGain) return false;
-    if (this.ctx.state === 'suspended') return false;
-    return true;
+  public stopVO(): void {
+    if (this.activeVoSource) {
+      try {
+        this.activeVoSource.stop();
+      } catch {
+        // ignore
+      }
+      this.activeVoSource = null;
+    }
   }
 
-  /** Crisp bowstring twang + arrow whoosh */
+  /** Plays the Epic ElevenLabs Cinematic Intro Narration (with HTMLAudio fallback if buffer still decoding) */
+  public playCinematicIntroVO(): HTMLAudioElement | null {
+    if (!this.settings.sfxEnabled) return null;
+    this.unlock();
+    if (this.buffers.has('vo_intro') && this.ctx && this.ctx.state === 'running') {
+      this.playBuffer('vo_intro', 500, 1.0, 0, true);
+      return null;
+    }
+    const el = new Audio(this.AUDIO_FILES.vo_intro);
+    el.volume = Math.min(1, this.settings.sfxVolume * 1.1);
+    el.play().catch(() => {});
+    return el;
+  }
+
+  public playBossVO(kind: string): void {
+    if (kind === 'boss_war_ram') this.playBuffer('vo_boss_ram', 4000, 0.98, 0, true);
+    else if (kind === 'boss_siege_tower') this.playBuffer('vo_boss_tower', 4000, 0.98, 0, true);
+    else if (kind === 'boss_war_catapult') this.playBuffer('vo_boss_catapult', 4000, 0.98, 0, true);
+  }
+
+  public playTacticalVO(id: TacticalId): void {
+    if (id === 'arrow_storm') this.playBuffer('vo_arrow_storm', 3000, 0.95, 0, true);
+    else if (id === 'trebuchet_barrage') this.playBuffer('vo_trebuchet', 3000, 0.95, 0, true);
+    else if (id === 'knight_charge') this.playBuffer('vo_knight_charge', 3000, 0.95, 0, true);
+    else if (id === 'war_horn_rally') this.playBuffer('vo_rally', 3000, 0.95, 0, true);
+  }
+
+  public playRallyVO(): void {
+    this.playBuffer('vo_rally', 6000, 0.95, 0, true);
+  }
+
+  public playVictoryVO(): void {
+    this.playBuffer('vo_victory', 5000, 1.0, 0, true);
+  }
+
+  // Hollywood Medieval Foley SFX
   public playArrow(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain) return;
-    const now = performance.now();
-    if (now - this.lastShotMs < 75) return;
-    this.lastShotMs = now;
-
-    const t = this.ctx.currentTime;
-    // Quick filtered noise whoosh
-    if (this.noiseBuffer) {
-      const n = this.ctx.createBufferSource();
-      n.buffer = this.noiseBuffer;
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(1800, t);
-      bp.frequency.exponentialRampToValueAtTime(650, t + 0.09);
-      bp.Q.value = 2.4;
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.18, t + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
-      n.connect(bp);
-      bp.connect(g);
-      g.connect(this.sfxGain);
-      n.start(t);
-      n.stop(t + 0.11);
-    }
-    // Subtle wood-and-bowstring snap
-    const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(220 + Math.random() * 40, t);
-    osc.frequency.exponentialRampToValueAtTime(95, t + 0.06);
-    const og = this.ctx.createGain();
-    og.gain.setValueAtTime(0.11, t);
-    og.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
-    osc.connect(og);
-    og.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 0.07);
+    this.playBuffer('arrow', 110, 0.55, 0.09);
   }
-
-  /** Heavy ballista torsion bolt snap */
   public playBallista(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(190, t);
-    osc.frequency.exponentialRampToValueAtTime(55, t + 0.14);
-    const flt = this.ctx.createBiquadFilter();
-    flt.type = 'lowpass';
-    flt.frequency.value = 900;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.22, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
-    osc.connect(flt);
-    flt.connect(g);
-    g.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 0.16);
+    this.playBuffer('ballista', 220, 0.72, 0.06);
   }
-
-  /** Trebuchet flaming boulder impact explosion + wood splinters */
   public playBoulderImpact(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    // Sub thud
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(115, t);
-    osc.frequency.exponentialRampToValueAtTime(34, t + 0.28);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.42, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
-    osc.connect(g);
-    g.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 0.32);
-
-    // Debris crunch burst
-    if (this.noiseBuffer) {
-      const n = this.ctx.createBufferSource();
-      n.buffer = this.noiseBuffer;
-      const lp = this.ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(1100, t);
-      lp.frequency.exponentialRampToValueAtTime(180, t + 0.28);
-      const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.32, t);
-      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
-      n.connect(lp);
-      lp.connect(ng);
-      ng.connect(this.sfxGain);
-      n.start(t);
-      n.stop(t + 0.32);
-    }
+    this.playBuffer('boulder', 240, 0.88, 0.08);
   }
-
-  /** Metallic sword & shield steel clash */
   public playSteelClash(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    const freqs = [1420, 2180, 3150];
-    for (const f of freqs) {
-      const osc = this.ctx.createOscillator();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(f + Math.random() * 140, t);
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = f;
-      bp.Q.value = 6;
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.06, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-      osc.connect(bp);
-      bp.connect(g);
-      g.connect(this.sfxGain);
-      osc.start(t);
-      osc.stop(t + 0.09);
-    }
+    this.playBuffer('steel', 160, 0.58, 0.1);
   }
-
-  /** Heavy battering ram / enemy blow on castle wall */
   public playWallHit(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(92, t);
-    osc.frequency.exponentialRampToValueAtTime(36, t + 0.14);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.24, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-    osc.connect(g);
-    g.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 0.17);
+    this.playBuffer('wall', 220, 0.72, 0.06);
   }
-
-  /** Boiling oil sizzle */
   public playOilSizzle(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain || !this.noiseBuffer) return;
-    const t = this.ctx.currentTime;
-    const n = this.ctx.createBufferSource();
-    n.buffer = this.noiseBuffer;
-    const hp = this.ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 2200;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(0.22, t + 0.06);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
-    n.connect(hp);
-    hp.connect(g);
-    g.connect(this.sfxGain);
-    n.start(t);
-    n.stop(t + 0.45);
+    this.playBuffer('oil', 450, 0.75, 0.05);
   }
-
-  /** Deep natural siege signal horn on Boss arrival (breath-noise + low natural resonance, not music) */
   public playBossHorn(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(118, t);
-    osc.frequency.linearRampToValueAtTime(124, t + 0.2);
-    osc.frequency.linearRampToValueAtTime(114, t + 0.95);
-    const lp = this.ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(420, t);
-    lp.Q.value = 3.0;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(0.24, t + 0.15);
-    g.gain.setValueAtTime(0.22, t + 0.65);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 1.05);
-    osc.connect(lp);
-    lp.connect(g);
-    g.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 1.08);
+    this.playBuffer('horn', 1200, 0.82, 0.02);
   }
-
-  /** Minted gold coin clink */
   public playCoin(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(1750, t);
-    osc.frequency.setValueAtTime(2350, t + 0.035);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.11, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-    osc.connect(g);
-    g.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 0.15);
+    this.playBuffer('coin', 140, 0.65, 0.07);
   }
-
-  /** Tactile carved wood & forged-iron UI click */
-  public playUiClick(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(340, t);
-    osc.frequency.exponentialRampToValueAtTime(140, t + 0.04);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.16, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
-    osc.connect(g);
-    g.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 0.05);
-  }
-
-  /** Heavy masonry upgrade & fortress evolution thump */
   public playUpgrade(): void {
-    if (!this.ready() || !this.ctx || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(175, t);
-    osc.frequency.exponentialRampToValueAtTime(310, t + 0.09);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.2, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-    osc.connect(g);
-    g.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 0.14);
+    this.playBuffer('upgrade', 120, 0.78, 0.04);
+  }
+  public playUiClick(): void {
+    this.playBuffer('click', 65, 0.62, 0.05);
   }
 }
 

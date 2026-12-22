@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#3A2C1F" />
+    <meta name="theme-color" content="#07060C" />
     <title>Iron Keep: Siege Idle</title>
     <link rel="icon" type="image/png" href="./assets/sprites/app_icon.png" />
   </head>
@@ -15,16 +15,16 @@
       <!-- SEQUENTIAL DUAL SPLASH SCREEN (1: Game Title -> 2: Official F7 Developer Brand) -->
       <div id="splash-overlay" class="splash-overlay">
         <div id="splash-game" class="splash-stage active">
+          <div class="splash-game-bg"></div>
           <div class="splash-game-card">
             <img src="./assets/sprites/game_logo.png" alt="Iron Keep: Siege Idle" class="splash-game-logo" />
-            <p class="splash-tagline">Hold the Ramparts. Forge the Citadel.</p>
+            <p class="splash-tagline">Hold the Ramparts • Forge the Citadel</p>
             <div class="splash-load-wrap">
-              <div class="splash-bar-frame">
+              <div class="splash-bar-track">
                 <div id="splash-load-fill" class="splash-bar-fill" style="width: 12%"></div>
               </div>
               <div id="splash-load-label" class="splash-load-label">Mustering Garrison... 12%</div>
             </div>
-            <div class="splash-hint">Tap anywhere to continue</div>
           </div>
         </div>
         <div id="splash-f7" class="splash-stage">
@@ -42,56 +42,74 @@
         </div>
       </div>
 
+      <!-- CINEMATIC INTRO OVERLAY (ElevenLabs Narrator VO + Ken Burns Sunlit Diorama) -->
+      <div id="cinematic-intro" class="cinematic-intro hidden">
+        <div class="cinema-stage">
+          <img src="./assets/sprites/bg_green_valley.png" alt="" class="cinema-bg-pan" />
+          <img src="./assets/sprites/fortress_tier3.png" alt="" class="cinema-citadel-rise" />
+          <div class="cinema-vignette"></div>
+        </div>
+        <div class="cinema-bar top"></div>
+        <div class="cinema-bar bottom"></div>
+        <div class="cinema-content">
+          <img src="./assets/sprites/game_logo.png" alt="Iron Keep" class="cinema-crest" />
+          <p id="cinema-subtitle" class="cinema-subtitle">The frontier valley stands unguarded...</p>
+          <div class="cinema-actions">
+            <button id="btn-cinema-enter" class="btn-gold-9slice cinema-btn">To the Ramparts ▸</button>
+          </div>
+        </div>
+      </div>
+
       <!-- MAIN PORTRAIT GAME LAYOUT -->
       <main id="game-root" class="game-root">
-        <!-- TOP ~54%: LIVE FULL-ANIMATION MEDIEVAL SIEGE DIORAMA -->
+        <!-- TOP ~53%: LIVE FULL-ANIMATION MEDIEVAL SIEGE DIORAMA -->
         <section id="battlefield-stage" class="battlefield-stage">
           <canvas id="battle-canvas"></canvas>
 
-          <!-- TOP FLOATING HUD RIBBON -->
+          <!-- SLEEK FLOATING TOP HUD (Zero Clunky Stacked Boxes) -->
           <header class="hud-top">
-            <div class="hud-resources panel-iron-slim">
-              <div class="res-pill" title="Gold Treasury">
+            <div class="hud-resources glass-pill">
+              <div class="res-pill" title="Gold">
                 <img src="./assets/sprites/icon_gold.png" alt="Gold" class="ico-sm" />
                 <span id="hud-gold">35</span>
               </div>
-              <div class="res-pill" title="Forged Iron Ingots">
+              <div class="res-pill" title="Iron">
                 <img src="./assets/sprites/icon_iron.png" alt="Iron" class="ico-sm" />
                 <span id="hud-iron">8</span>
               </div>
-              <div class="res-pill" title="Royal Seals (Prestige)">
+              <div class="res-pill" title="Royal Seals">
                 <img src="./assets/sprites/icon_seal.png" alt="Seals" class="ico-sm" />
                 <span id="hud-seals">0</span>
               </div>
             </div>
 
             <div class="hud-actions">
-              <button id="btn-speed" class="btn-mini-iron" title="Battle Speed">1x</button>
-              <button id="btn-daily" class="btn-mini-gold" title="7-Day Daily Rewards">
+              <button id="btn-speed" class="pill-btn dark" title="Speed">1x</button>
+              <button id="btn-daily" class="pill-btn gold" title="Daily Rewards">
                 <span>Daily</span>
                 <span id="badge-daily" class="notif-dot hidden"></span>
               </button>
-              <button id="btn-shop" class="btn-mini-gold" title="Royal Store & Remove Ads">Store</button>
-              <button id="btn-settings" class="btn-mini-iron" title="Settings & About">Menu</button>
+              <button id="btn-shop" class="pill-btn gold" title="Store">Store</button>
+              <button id="btn-settings" class="pill-btn dark" title="Menu">Menu</button>
             </div>
           </header>
 
-          <!-- WAVE BANNER + WALL INTEGRITY & RALLY BARS -->
-          <div class="hud-status-row">
-            <div class="wave-badge panel-iron-slim">
-              <div id="hud-province" class="prov-label">Green Valley Keep</div>
+          <!-- UNIFIED SLIM STATUS RIBBON (Wave + Wall + Rally in one clean bar) -->
+          <div class="hud-status-bar glass-pill">
+            <div class="status-left">
+              <span id="hud-province" class="prov-label">Green Valley</span>
               <div class="wave-line">
                 <strong id="hud-wave">Wave 1</strong>
-                <span id="hud-remaining">8 left</span>
+                <span id="hud-remaining" class="muted-light">8 left</span>
                 <span id="hud-dps" class="dps-chip">0 DPS</span>
               </div>
             </div>
-            <div class="wall-bar-wrap">
+            <div class="status-right">
               <div class="bar-label-row">
                 <span>Wall</span>
-                <span id="hud-wall-text">142 / 142</span>
+                <span id="hud-wall-text">142/142</span>
               </div>
-              <div class="bar-9slice">
+              <div class="slim-bar-track">
                 <div id="hud-wall-fill" class="bar-fill-wall" style="width: 100%"></div>
               </div>
               <div class="rally-row">
@@ -101,57 +119,57 @@
             </div>
           </div>
 
-          <!-- BOSS SIEGE ENGINE WARNING BAR (With Live Counter Hint!) -->
+          <!-- BOSS SIEGE WARNING BANNER -->
           <div id="boss-banner" class="boss-banner hidden">
             <div class="boss-title-row">
               <span id="boss-name">IRONCLAD WAR RAM</span>
-              <span class="boss-tag">BOSS SIEGE</span>
+              <span class="boss-tag">BOSS</span>
             </div>
-            <div class="bar-9slice">
+            <div class="slim-bar-track boss">
               <div id="boss-hp-fill" class="bar-fill-boss" style="width: 100%"></div>
             </div>
             <div id="boss-alert" class="boss-alert hidden"></div>
           </div>
 
-          <!-- CHALLENGE PENDING BOSS BUTTON (When farming safely after a Boss loss) -->
+          <!-- CHALLENGE PENDING BOSS PILL -->
           <button id="btn-challenge-boss" class="challenge-boss-pill hidden">
-            <span id="btn-challenge-boss-text">Challenge Boss (Wave 10)</span>
+            <span id="btn-challenge-boss-text">Challenge Boss</span>
           </button>
 
           <!-- EMERGENCY WALL REPAIR REWARDED AD PILL -->
           <button id="btn-repair-ad" class="repair-ad-pill hidden">
-            <span>Mend Wall 100% (Ad)</span>
+            <span>Mend Wall (Ad)</span>
           </button>
 
-          <!-- 6-COMMAND TACTICAL SHIELD STRIP -->
+          <!-- 6 SLEEK MEDALLION TACTICAL BUTTONS (No Square Boxes!) -->
           <div class="tactical-strip">
-            <button id="tac-arrow_storm" class="btn-tactical" data-tac="arrow_storm" title="Arrow Storm">
-              <img src="./assets/sprites/icon_bow.png" alt="" class="ico-tac" />
+            <button id="tac-arrow_storm" class="tac-medallion" data-tac="arrow_storm" title="Arrow Storm">
+              <div class="tac-ring"><img src="./assets/sprites/icon_bow.png" alt="" class="ico-tac" /></div>
               <span class="tac-name">Volley</span>
               <span class="tac-cd" id="cd-arrow_storm">RDY</span>
             </button>
-            <button id="tac-trebuchet_barrage" class="btn-tactical" data-tac="trebuchet_barrage" title="Trebuchet Barrage">
-              <img src="./assets/sprites/icon_trebuchet.png" alt="" class="ico-tac" />
+            <button id="tac-trebuchet_barrage" class="tac-medallion" data-tac="trebuchet_barrage" title="Trebuchet Barrage">
+              <div class="tac-ring"><img src="./assets/sprites/icon_trebuchet.png" alt="" class="ico-tac" /></div>
               <span class="tac-name">Barrage</span>
               <span class="tac-cd" id="cd-trebuchet_barrage">RDY</span>
             </button>
-            <button id="tac-knight_charge" class="btn-tactical" data-tac="knight_charge" title="Knight Charge">
-              <img src="./assets/sprites/icon_knight.png" alt="" class="ico-tac" />
+            <button id="tac-knight_charge" class="tac-medallion" data-tac="knight_charge" title="Knight Charge">
+              <div class="tac-ring"><img src="./assets/sprites/icon_knight.png" alt="" class="ico-tac" /></div>
               <span class="tac-name">Charge</span>
               <span class="tac-cd" id="cd-knight_charge">RDY</span>
             </button>
-            <button id="tac-boiling_deluge" class="btn-tactical" data-tac="boiling_deluge" title="Boiling Deluge">
-              <img src="./assets/sprites/icon_iron.png" alt="" class="ico-tac" />
+            <button id="tac-boiling_deluge" class="tac-medallion" data-tac="boiling_deluge" title="Boiling Deluge">
+              <div class="tac-ring"><img src="./assets/sprites/icon_iron.png" alt="" class="ico-tac" /></div>
               <span class="tac-name">Deluge</span>
               <span class="tac-cd" id="cd-boiling_deluge">W5</span>
             </button>
-            <button id="tac-steel_volley" class="btn-tactical" data-tac="steel_volley" title="Steel Ballista Line">
-              <img src="./assets/sprites/icon_spear.png" alt="" class="ico-tac" />
+            <button id="tac-steel_volley" class="tac-medallion" data-tac="steel_volley" title="Steel Ballista Line">
+              <div class="tac-ring"><img src="./assets/sprites/icon_spear.png" alt="" class="ico-tac" /></div>
               <span class="tac-name">Pierce</span>
               <span class="tac-cd" id="cd-steel_volley">W8</span>
             </button>
-            <button id="tac-war_horn_rally" class="btn-tactical" data-tac="war_horn_rally" title="Sunlit War Horn Rally">
-              <img src="./assets/sprites/icon_banner.png" alt="" class="ico-tac" />
+            <button id="tac-war_horn_rally" class="tac-medallion" data-tac="war_horn_rally" title="Sunlit War Horn">
+              <div class="tac-ring"><img src="./assets/sprites/icon_banner.png" alt="" class="ico-tac" /></div>
               <span class="tac-name">Rally</span>
               <span class="tac-cd" id="cd-war_horn_rally">W10</span>
             </button>
@@ -161,8 +179,8 @@
           <div id="toast-host" class="toast-host"></div>
         </section>
 
-        <!-- BOTTOM ~46%: CUSTOM BLENDER-BAKED 9-SLICE MEDIEVAL CONTROL DOCK -->
-        <section id="control-dock" class="control-dock panel-stone-9slice">
+        <!-- BOTTOM ~47%: AIRY MODERN MEDIEVAL CONTROL DOCK -->
+        <section id="control-dock" class="control-dock">
           <nav class="dock-tabs">
             <button class="dock-tab active" data-tab="fortress">
               <img src="./assets/sprites/icon_wall.png" alt="" class="ico-tab" />
@@ -191,7 +209,7 @@
         <footer id="admob-banner-dock" class="admob-banner-dock">
           <div class="admob-banner-inner">
             <span class="ad-pill-tag">AD</span>
-            <span class="ad-banner-copy">Google AdMob Banner (SafeArea Protected)</span>
+            <span class="ad-banner-copy">AdMob Banner (SafeArea)</span>
             <button id="btn-banner-remove" class="ad-remove-link">Remove Ads</button>
           </div>
         </footer>

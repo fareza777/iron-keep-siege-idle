@@ -29,6 +29,7 @@ import { nativeBridge } from '../native/bridge';
 
 export class GameUI {
   private ctrl: GameController;
+  private replayIntroFn: () => Promise<void>;
   private activeTab: DockTab = 'fortress';
   private chronicleSub: 'orders' | 'codex' | 'achievements' | 'stats' = 'orders';
   private modalOpen = false;
@@ -62,8 +63,9 @@ export class GameUI {
   private elModalBackdrop = document.getElementById('modal-backdrop')!;
   private elModalCard = document.getElementById('modal-card')!;
 
-  constructor(ctrl: GameController) {
+  constructor(ctrl: GameController, replayIntroFn: () => Promise<void>) {
     this.ctrl = ctrl;
+    this.replayIntroFn = replayIntroFn;
     this.bindStaticHandlers();
     document.documentElement.dataset.theme = ctrl.state.settings.theme;
     if (nativeBridge.isNative) {
@@ -111,7 +113,7 @@ export class GameUI {
       this.ctrl.challengePendingBoss();
     });
 
-    document.querySelectorAll<HTMLButtonElement>('.btn-tactical').forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('.tac-medallion').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.tac as TacticalId;
         this.ctrl.triggerTactical(id);
@@ -176,7 +178,7 @@ export class GameUI {
       el.style.opacity = '0';
       el.style.transition = 'opacity 0.25s ease';
       setTimeout(() => el.remove(), 260);
-    }, 2400);
+    }, 2200);
   }
 
   public refreshAll(forceDock = false): void {
@@ -199,7 +201,6 @@ export class GameUI {
     this.elWallFill.style.width = `${wallPct}%`;
     this.elWallFill.classList.toggle('low', wallPct < 35);
 
-    // Garrison Sunlit Rally Meter
     if (snap.rallyActiveSec > 0) {
       this.elRallyLabel.textContent = `RALLY ${snap.rallyActiveSec.toFixed(0)}s (2xG)`;
       this.elRallyFill.style.width = '100%';
@@ -210,15 +211,13 @@ export class GameUI {
 
     this.elRepairAd.classList.toggle('hidden', wallPct >= 55);
 
-    // Challenge Pending Boss pill
     if (s.pendingBossWave && !snap.bossName) {
       this.elChallengeBoss.classList.remove('hidden');
-      this.elChallengeBossText.textContent = `Challenge Boss (Wave ${s.pendingBossWave})`;
+      this.elChallengeBossText.textContent = `Challenge Boss (W${s.pendingBossWave})`;
     } else {
       this.elChallengeBoss.classList.add('hidden');
     }
 
-    // Boss warning bar + interactive counter tip
     if (snap.bossName) {
       this.elBossBanner.classList.remove('hidden');
       this.elBossName.textContent = snap.bossName;
@@ -233,7 +232,6 @@ export class GameUI {
       this.elBossBanner.classList.add('hidden');
     }
 
-    // All 6 Tactical Commands
     for (const id of Object.keys(TACTICAL_DEFS) as TacticalId[]) {
       const def = TACTICAL_DEFS[id];
       const unlocked = s.stats.highestWave >= def.unlockWave;
@@ -244,7 +242,6 @@ export class GameUI {
       cdEl.textContent = !unlocked ? `W${def.unlockWave}` : rem > 0 ? `${Math.ceil(rem)}s` : 'RDY';
     }
 
-    // Badges
     this.elBadgeDaily.classList.toggle('hidden', !this.ctrl.canClaimDailyReward());
     const canStartResearch =
       !s.activeResearch &&
@@ -283,15 +280,10 @@ export class GameUI {
 
   private renderDock(): void {
     const prevScroll = this.elDockBody.scrollTop;
-    if (this.activeTab === 'fortress') {
-      this.elDockBody.innerHTML = this.buildFortressTabHtml();
-    } else if (this.activeTab === 'garrison') {
-      this.elDockBody.innerHTML = this.buildGarrisonTabHtml();
-    } else if (this.activeTab === 'armory') {
-      this.elDockBody.innerHTML = this.buildArmoryTabHtml();
-    } else {
-      this.elDockBody.innerHTML = this.buildChroniclesTabHtml();
-    }
+    if (this.activeTab === 'fortress') this.elDockBody.innerHTML = this.buildFortressTabHtml();
+    else if (this.activeTab === 'garrison') this.elDockBody.innerHTML = this.buildGarrisonTabHtml();
+    else if (this.activeTab === 'armory') this.elDockBody.innerHTML = this.buildArmoryTabHtml();
+    else this.elDockBody.innerHTML = this.buildChroniclesTabHtml();
     this.elDockBody.scrollTop = prevScroll;
   }
 
@@ -303,7 +295,7 @@ export class GameUI {
 
     let html = `
       <div class="sub-toolbar">
-        <span>Tier ${tier}: <strong>${tierName}</strong> • +${formatNum(passive)}g/s</span>
+        <span><strong>${tierName}</strong> • +${formatNum(passive)}g/s</span>
         <div class="mult-group">
           <button class="btn-mult ${this.ctrl.buyMult === 1 ? 'active' : ''}" data-action="set-mult" data-val="1">x1</button>
           <button class="btn-mult ${this.ctrl.buyMult === 10 ? 'active' : ''}" data-action="set-mult" data-val="10">x10</button>
@@ -330,33 +322,24 @@ export class GameUI {
       }
       const canBuy = !locked && s.gold >= cost;
 
-      let statStr = u.subtitle;
-      if (u.id === 'wall') {
-        statStr = `Wall HP ${formatNum(getMaxWallHp(s))} • x${ms.mult} at Lv ${ms.target}`;
-      } else if (u.id === 'treasury') {
-        statStr = `+${Math.round(lv * 18)}% Bounty • x${ms.mult} at Lv ${ms.target}`;
-      } else if (u.id === 'blacksmith') {
-        statStr = `+${lv * 10}% All DPS • x${ms.mult} at Lv ${ms.target}`;
-      } else if (u.id === 'royal_mint') {
-        statStr = `+${lv * 35}% Tax & Convoy • x${ms.mult} at Lv ${ms.target}`;
-      } else if (lv > 0) {
-        statStr = `${formatNum(getWeaponDamage(u.id, s))} Hit • x${ms.mult} at Lv ${ms.target}`;
-      } else if (locked) {
-        statStr = `Unlocks at Wave ${u.unlockWave}`;
-      }
+      // Clean, single-line scannable stats — zero text wall!
+      let statStr = u.counterTag || u.subtitle;
+      if (u.id === 'wall') statStr = `${formatNum(getMaxWallHp(s))} HP • x${ms.mult} @ Lv ${ms.target}`;
+      else if (u.id === 'treasury') statStr = `+${Math.round(lv * 18)}% Bounty • x${ms.mult} @ Lv ${ms.target}`;
+      else if (u.id === 'blacksmith') statStr = `+${lv * 10}% All DPS • x${ms.mult} @ Lv ${ms.target}`;
+      else if (u.id === 'royal_mint') statStr = `+${lv * 35}% Tax & Convoy`;
+      else if (lv > 0) statStr = `${formatNum(getWeaponDamage(u.id, s))} DMG • ${u.counterTag || `x${ms.mult} @ Lv ${ms.target}`}`;
+      else if (locked) statStr = `Unlocks Wave ${u.unlockWave}`;
 
-      const badge = u.counterTag ? `<span class="counter-badge">${u.counterTag}</span>` : '';
       html += `
-        <div class="card-parchment-9slice item-card">
-          <div class="item-icon-box">
-            <img src="./assets/sprites/icon_${u.iconKey}.png" alt="${u.name}" />
-          </div>
+        <div class="clean-card item-card">
+          <img src="./assets/sprites/icon_${u.iconKey}.png" alt="" class="item-art" />
           <div class="item-info">
             <div class="item-title-row">
               <span class="item-title">${u.name}</span>
               <span class="item-lv">Lv ${lv}</span>
             </div>
-            <div class="item-sub">${badge}${statStr}</div>
+            <div class="item-sub">${statStr}</div>
             <div class="milestone-mini"><div class="milestone-mini-fill" style="width:${msPct}%"></div></div>
           </div>
           <button class="btn-gold-9slice item-buy-btn" data-action="buy-upgrade" data-id="${u.id}" ${canBuy ? '' : 'disabled'}>
@@ -380,22 +363,22 @@ export class GameUI {
       const remSec = Math.max(0, (s.activeResearch.endsAt - now) / 1000);
       const pct = Math.min(100, Math.round(((now - s.activeResearch.startedAt) / total) * 100));
       html += `
-        <div class="card-parchment-9slice">
+        <div class="clean-card">
           <div class="item-title-row">
-            <span class="item-title">Active: ${def.name} Lv ${s.activeResearch.targetLevel}</span>
+            <span class="item-title">${def.name} Lv ${s.activeResearch.targetLevel}</span>
             <span class="item-lv">${formatDuration(remSec)}</span>
           </div>
-          <div class="bar-9slice" style="margin:6px 0;">
+          <div class="slim-bar-track" style="margin:7px 0;">
             <div class="bar-fill-wall" style="width:${pct}%"></div>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <span class="item-sub">Advances automatically even offline!</span>
-            <button class="btn-crimson-9slice" style="font-size:11px;" data-action="boost-research">Speed Up (Ad)</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="item-sub">Continues offline</span>
+            <button class="btn-crimson-9slice" style="font-size:10.5px;" data-action="boost-research">Speed Up (Ad)</button>
           </div>
         </div>
       `;
     } else {
-      html += `<div class="sub-toolbar"><span>Royal Armory (14 Blueprints • Offline)</span><span>Iron: <strong>${formatNum(s.iron)}</strong></span></div>`;
+      html += `<div class="sub-toolbar"><span>Offline Blueprints (14)</span><span><strong>${formatNum(s.iron)} Iron</strong></span></div>`;
     }
 
     for (const r of RESEARCH_DEFS) {
@@ -405,14 +388,14 @@ export class GameUI {
       const dur = getResearchDurationSec(r.id, lv);
       const canStart = !maxed && !s.activeResearch && s.iron >= cost;
       html += `
-        <div class="card-parchment-9slice item-card">
-          <div class="item-icon-box"><img src="./assets/sprites/icon_${r.iconKey}.png" alt="${r.name}" /></div>
+        <div class="clean-card item-card">
+          <img src="./assets/sprites/icon_${r.iconKey}.png" alt="" class="item-art" />
           <div class="item-info">
             <div class="item-title-row">
               <span class="item-title">${r.name}</span>
-              <span class="item-lv">Lv ${lv}/${r.maxLevel}</span>
+              <span class="item-lv">${lv}/${r.maxLevel}</span>
             </div>
-            <div class="item-sub">${r.effectPerLevel} • ${maxed ? 'Mastered' : formatDuration(dur)}</div>
+            <div class="item-sub">${r.effectPerLevel} • ${maxed ? 'Max' : formatDuration(dur)}</div>
           </div>
           <button class="btn-gold-9slice item-buy-btn" data-action="start-research" data-id="${r.id}" ${canStart ? '' : 'disabled'}>
             <span>${maxed ? 'MAX' : s.activeResearch ? 'BUSY' : 'FORGE'}</span>
@@ -429,20 +412,17 @@ export class GameUI {
     const sealsPreview = getPrestigeSealsPreview(s);
 
     let html = `
-      <div class="card-parchment-9slice">
-        <div class="item-title-row">
-          <span class="item-title">Campaign Expansion Prestige</span>
-          <span class="item-lv">+${sealsPreview} Royal Seals</span>
+      <div class="clean-card">
+        <div class="item-title-row" style="margin-bottom:6px;">
+          <span class="item-title">Campaign Prestige</span>
+          <span class="item-lv">+${sealsPreview} Seals</span>
         </div>
-        <p class="item-sub narrative-justify" style="margin:4px 0 6px;">
-          Consolidate your siege mastery into permanent Royal Seals and deploy across 8 sunlit Stronghold Provinces. Keeps all Iron, Armory Research, Chronicles, and 12 Royal Charters forever.
-        </p>
         <button class="btn-crimson-9slice" style="width:100%;font-size:12px;" data-action="expand-prestige" ${sealsPreview > 0 ? '' : 'disabled'}>
-          ${sealsPreview > 0 ? `Expand Campaign (+${sealsPreview} Royal Seals)` : 'Reach Wave 15 to Claim Royal Seals'}
+          ${sealsPreview > 0 ? `Expand Campaign (+${sealsPreview} Royal Seals)` : 'Reach Wave 15 to Claim Seals'}
         </button>
       </div>
 
-      <div class="section-heading">Stronghold Provinces (${s.unlockedProvinces} / ${PROVINCE_DEFS.length})</div>
+      <div class="section-heading">Provinces (${s.unlockedProvinces}/${PROVINCE_DEFS.length})</div>
       <div class="province-grid">
     `;
 
@@ -450,18 +430,18 @@ export class GameUI {
       const unlocked = p.index < s.unlockedProvinces;
       const active = p.index === s.provinceIndex;
       html += `
-        <div class="card-parchment-9slice prov-card">
-          <img src="./assets/sprites/bg_${p.bgKey}.png" alt="${p.name}" class="prov-thumb" style="${unlocked ? '' : 'filter:grayscale(0.9) brightness(0.65);'}" />
-          <div class="item-title" style="font-size:11.5px;">${p.name}</div>
+        <div class="clean-card prov-card">
+          <img src="./assets/sprites/bg_${p.bgKey}.png" alt="" class="prov-thumb" style="${unlocked ? '' : 'filter:grayscale(0.9) brightness(0.65);'}" />
+          <div class="item-title" style="font-size:12px;">${p.name}</div>
           <div class="item-sub">Gold x${p.goldMult} • Iron x${p.ironMult}</div>
           <button class="${active ? 'btn-iron-9slice' : 'btn-gold-9slice'}" style="font-size:10px;width:100%;" data-action="switch-province" data-index="${p.index}" ${unlocked && !active ? '' : 'disabled'}>
-            ${active ? 'ACTIVE KEEP' : unlocked ? 'DEPLOY' : `Unlock W${p.unlockWaveReq}`}
+            ${active ? 'ACTIVE' : unlocked ? 'DEPLOY' : `Wave ${p.unlockWaveReq}`}
           </button>
         </div>
       `;
     }
 
-    html += `</div><div class="section-heading">Permanent Royal Charters (Seals: ${formatNum(s.seals)})</div>`;
+    html += `</div><div class="section-heading">Royal Charters (${formatNum(s.seals)} Seals)</div>`;
 
     for (const c of CHARTER_DEFS) {
       const lv = s.charters[c.id];
@@ -469,12 +449,12 @@ export class GameUI {
       const cost = getCharterCostSeals(c.id, lv);
       const canBuy = !maxed && s.seals >= cost;
       html += `
-        <div class="card-parchment-9slice item-card">
-          <div class="item-icon-box"><img src="./assets/sprites/icon_${c.iconKey}.png" alt="${c.name}" /></div>
+        <div class="clean-card item-card">
+          <img src="./assets/sprites/icon_${c.iconKey}.png" alt="" class="item-art" />
           <div class="item-info">
             <div class="item-title-row">
               <span class="item-title">${c.name}</span>
-              <span class="item-lv">Lv ${lv}/${c.maxLevel}</span>
+              <span class="item-lv">${lv}/${c.maxLevel}</span>
             </div>
             <div class="item-sub">${c.bonusPerLevelLabel}</div>
           </div>
@@ -485,7 +465,6 @@ export class GameUI {
         </div>
       `;
     }
-
     return html;
   }
 
@@ -495,25 +474,24 @@ export class GameUI {
       <div class="sub-toolbar">
         <div class="mult-group" style="width:100%;">
           <button class="btn-mult ${this.chronicleSub === 'orders' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="orders">Orders</button>
-          <button class="btn-mult ${this.chronicleSub === 'codex' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="codex">Codex (${s.unlockedChronicles.length}/${CHRONICLE_ENTRIES.length})</button>
-          <button class="btn-mult ${this.chronicleSub === 'achievements' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="achievements">Feats (${s.claimedAchievements.length}/${ACHIEVEMENT_DEFS.length})</button>
+          <button class="btn-mult ${this.chronicleSub === 'codex' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="codex">Codex ${s.unlockedChronicles.length}/${CHRONICLE_ENTRIES.length}</button>
+          <button class="btn-mult ${this.chronicleSub === 'achievements' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="achievements">Feats</button>
           <button class="btn-mult ${this.chronicleSub === 'stats' ? 'active' : ''}" style="flex:1;" data-action="chron-sub" data-sub="stats">Stats</button>
         </div>
       </div>
     `;
 
     if (this.chronicleSub === 'orders') {
-      html += `<div class="section-heading">Daily Siege Orders (Resets Daily)</div>`;
       for (const ord of DAILY_ORDERS) {
         const prog = this.ctrl.getDailyOrderProgress(ord.id);
         const pct = Math.min(100, Math.round((prog.cur / prog.target) * 100));
         html += `
-          <div class="card-parchment-9slice item-card">
-            <div class="item-icon-box"><img src="./assets/sprites/icon_scroll.png" alt="" /></div>
+          <div class="clean-card item-card">
+            <img src="./assets/sprites/icon_scroll.png" alt="" class="item-art" />
             <div class="item-info">
               <div class="item-title-row">
                 <span class="item-title">${ord.title}</span>
-                <span class="item-lv">${prog.cur} / ${prog.target}</span>
+                <span class="item-lv">${prog.cur}/${prog.target}</span>
               </div>
               <div class="item-sub">${ord.description}</div>
               <div class="milestone-mini"><div class="milestone-mini-fill" style="width:${pct}%"></div></div>
@@ -542,11 +520,13 @@ export class GameUI {
           imgSrc = `./assets/sprites/${map[entry.spriteKey]}`;
           artStyle = 'object-fit:cover;object-position:left center;';
         }
+        // Keep Codex concise (1 crisp sentence, zero wall of text!)
+        const shortLore = entry.lore.split('.')[0] + '.';
         html += `
-          <div class="card-parchment-9slice chronicle-card">
-            <img src="${imgSrc}" alt="${entry.title}" class="chronicle-art ${unlocked ? '' : 'locked'}" style="${artStyle}" />
-            <div class="item-title" style="font-size:11px;">${unlocked ? entry.title : 'Undiscovered'}</div>
-            <div class="chronicle-lore">${unlocked ? entry.lore : entry.unlockConditionLabel}</div>
+          <div class="clean-card chronicle-card">
+            <img src="${imgSrc}" alt="" class="chronicle-art ${unlocked ? '' : 'locked'}" style="${artStyle}" />
+            <div class="item-title" style="font-size:11.5px;">${unlocked ? entry.title : 'Locked'}</div>
+            <div class="chronicle-lore">${unlocked ? shortLore : entry.unlockConditionLabel}</div>
           </div>
         `;
       }
@@ -558,18 +538,18 @@ export class GameUI {
         const ready = !claimed && val >= a.target;
         const pct = Math.min(100, Math.round((val / a.target) * 100));
         html += `
-          <div class="card-parchment-9slice item-card">
+          <div class="clean-card item-card">
             <div class="item-info">
               <div class="item-title-row">
                 <span class="item-title">${a.title}</span>
-                <span class="item-lv">${Math.min(val, a.target)} / ${a.target}</span>
+                <span class="item-lv">${Math.min(val, a.target)}/${a.target}</span>
               </div>
               <div class="item-sub">${a.description}</div>
               <div class="milestone-mini"><div class="milestone-mini-fill" style="width:${pct}%"></div></div>
             </div>
             <button class="btn-gold-9slice item-buy-btn" data-action="claim-ach" data-id="${a.id}" ${ready ? '' : 'disabled'}>
-              <span>${claimed ? 'CLAIMED' : ready ? 'CLAIM' : 'LOCKED'}</span>
-              <span class="item-buy-cost">+${formatNum(a.rewardGold)}g ${a.rewardSeals > 0 ? `+${a.rewardSeals}S` : ''}</span>
+              <span>${claimed ? 'DONE' : ready ? 'CLAIM' : 'LOCKED'}</span>
+              <span class="item-buy-cost">+${formatNum(a.rewardGold)}g${a.rewardSeals > 0 ? ` +${a.rewardSeals}S` : ''}</span>
             </button>
           </div>
         `;
@@ -583,10 +563,8 @@ export class GameUI {
           <div class="stat-box"><span>Bosses Staggered</span><strong>${s.stats.bossesStaggered}</strong></div>
           <div class="stat-box"><span>Boulders Intercepted</span><strong>${s.stats.bouldersIntercepted}</strong></div>
           <div class="stat-box"><span>Total Gold Minted</span><strong>${formatNum(s.stats.totalGoldEarned)}</strong></div>
-          <div class="stat-box"><span>Supply Carts Claimed</span><strong>${s.stats.supplyCartsClaimed}</strong></div>
-          <div class="stat-box"><span>Daily Orders Completed</span><strong>${s.stats.ordersCompleted}</strong></div>
-          <div class="stat-box"><span>Armory Blueprints</span><strong>${s.stats.researchCompleted}</strong></div>
-          <div class="stat-box"><span>Campaign Expansions</span><strong>${s.stats.prestigesCompleted}</strong></div>
+          <div class="stat-box"><span>Supply Carts</span><strong>${s.stats.supplyCartsClaimed}</strong></div>
+          <div class="stat-box"><span>Daily Orders</span><strong>${s.stats.ordersCompleted}</strong></div>
         </div>
       `;
     }
@@ -594,15 +572,14 @@ export class GameUI {
   }
 
   // =========================================================================
-  // MODALS
+  // MODALS (Clean, Concise, Zero Walls of Text!)
   // =========================================================================
 
   private openModal(html: string): void {
     this.modalOpen = true;
     this.elModalCard.innerHTML = html;
     this.elModalBackdrop.classList.remove('hidden');
-    const closeBtn = this.elModalCard.querySelector('.modal-close');
-    closeBtn?.addEventListener('click', () => {
+    this.elModalCard.querySelector('.modal-close')?.addEventListener('click', () => {
       audio.playUiClick();
       this.closeModal();
     });
@@ -611,57 +588,6 @@ export class GameUI {
   public closeModal(): void {
     this.modalOpen = false;
     this.elModalBackdrop.classList.add('hidden');
-  }
-
-  public openOnboardingModal(step = 0): void {
-    const steps = [
-      {
-        title: '1. Defend & Evolve Iron Keep',
-        body: 'Invading warbands march down the valley road toward your gates. Spend Gold in the Fortress dock across 14 tactical defenses to evolve your Wooden Palisade into a Stone Bastion, Grand Citadel, and Royal Imperial Keep.',
-        img: './assets/sprites/fortress_tier2.png',
-      },
-      {
-        title: '2. Rally, Counter & Intercept',
-        body: 'Tap Supply Carts for Gold & Iron, tap incoming Catapult Boulders to shoot them out of the sky, and charge the Sunlit Rally Meter for 2x Gold! Unleash 6 Tactical Commands to stagger charging Boss Siege Engines for 2x damage.',
-        img: './assets/sprites/boss_war_ram.png',
-      },
-      {
-        title: '3. Armory Lab & 8 Provinces',
-        body: 'Invest Iron in 14 offline-advancing Armory blueprints, complete Daily Siege Orders, and expand your campaign across 8 sunlit Stronghold Provinces to earn permanent Royal Charters.',
-        img: './assets/sprites/icon_seal.png',
-      },
-    ];
-    const cur = steps[step];
-    this.openModal(`
-      <div class="modal-header">
-        <h2 class="modal-title">${cur.title}</h2>
-        <span class="item-lv">${step + 1} / 3</span>
-      </div>
-      <div style="display:flex;justify-content:center;padding:4px 0;">
-        <img src="${cur.img}" alt="" style="height:108px;object-fit:contain;" />
-      </div>
-      <p class="modal-body-text">${cur.body}</p>
-      <div class="modal-btn-row">
-        ${step > 0 ? `<button id="ob-prev" class="btn-iron-9slice">Back</button>` : ''}
-        <button id="ob-next" class="btn-gold-9slice">${step < 2 ? 'Next Step' : 'To the Ramparts!'}</button>
-      </div>
-    `);
-    this.elModalCard.querySelector('#ob-prev')?.addEventListener('click', () => {
-      audio.playUiClick();
-      this.openOnboardingModal(step - 1);
-    });
-    this.elModalCard.querySelector('#ob-next')?.addEventListener('click', () => {
-      audio.playUiClick();
-      if (step < 2) {
-        this.openOnboardingModal(step + 1);
-      } else {
-        this.ctrl.state.onboardingDone = true;
-        this.closeModal();
-        if (this.ctrl.canClaimDailyReward()) {
-          setTimeout(() => this.openDailyModal(), 300);
-        }
-      }
-    });
   }
 
   public openDailyModal(): void {
@@ -677,7 +603,6 @@ export class GameUI {
         <div class="daily-tile ${d.day === 7 ? 'day7' : ''} ${claimed ? 'claimed' : ''} ${isCur ? 'current' : ''}">
           <strong>${d.title}</strong>
           <span>${d.label}</span>
-          <span style="font-size:9.5px;color:var(--text-gold);">${claimed ? 'Claimed' : isCur ? 'Ready!' : 'Upcoming'}</span>
         </div>
       `;
     });
@@ -685,15 +610,12 @@ export class GameUI {
     this.openModal(`
       <div class="modal-header">
         <h2 class="modal-title">7-Day Royal Provision</h2>
-        <button class="modal-close">X</button>
+        <button class="modal-close">✕</button>
       </div>
-      <p class="modal-body-text">
-        Return each day to receive Royal Treasury shipments of minted Gold, forged Iron Ingots, and Royal Seals to accelerate your garrison's mastery.
-      </p>
       <div class="daily-grid">${tiles}</div>
       <div class="modal-btn-row">
         <button id="btn-claim-daily" class="btn-gold-9slice" ${canClaim ? '' : 'disabled'}>
-          ${canClaim ? `Claim Day ${nextIdx + 1} Reward` : 'Already Claimed Today'}
+          ${canClaim ? `Claim Day ${nextIdx + 1}` : 'Claimed Today'}
         </button>
       </div>
     `);
@@ -705,17 +627,14 @@ export class GameUI {
   public openOfflineModal(report: OfflineReport): void {
     this.openModal(`
       <div class="modal-header">
-        <h2 class="modal-title">Offline Garrison Report</h2>
-        <button class="modal-close">X</button>
+        <h2 class="modal-title">Offline Treasury (${formatDuration(report.cappedSec)})</h2>
+        <button class="modal-close">✕</button>
       </div>
-      <p class="modal-body-text">
-        While you were away for <strong>${formatDuration(report.elapsedSec)}</strong> (counted up to ${formatDuration(report.cappedSec)}), your castle stewards held the line and gathered tribute for your return.
-      </p>
       <div class="stat-grid">
         <div class="stat-box"><span>Gold Collected</span><strong>+${formatNum(report.goldEarned)}</strong></div>
         <div class="stat-box"><span>Iron Salvaged</span><strong>+${formatNum(report.ironEarned)}</strong></div>
       </div>
-      ${report.researchFinishedName ? `<div class="card-parchment-9slice" style="font-size:12px;"><strong>Engineering Finished:</strong> ${report.researchFinishedName}!</div>` : ''}
+      ${report.researchFinishedName ? `<div class="clean-card" style="font-size:12px;"><strong>Blueprint Done:</strong> ${report.researchFinishedName}</div>` : ''}
       <div class="modal-btn-row">
         <button id="off-claim" class="btn-iron-9slice">Claim</button>
         <button id="off-2x" class="btn-gold-9slice">Claim 2x (Ad)</button>
@@ -736,19 +655,16 @@ export class GameUI {
     if (this.modalOpen) return;
     this.openModal(`
       <div class="modal-header">
-        <h2 class="modal-title">Wave ${wave} Siege Boss Vanquished!</h2>
-        <button class="modal-close">X</button>
+        <h2 class="modal-title">Wave ${wave} Boss Shattered!</h2>
+        <button class="modal-close">✕</button>
       </div>
-      <p class="modal-body-text">
-        Your garrison shattered the enemy's towering war engine! Salvage crews recovered a royal war chest from the wreckage.
-      </p>
       <div class="stat-grid">
         <div class="stat-box"><span>War Chest Gold</span><strong>+${formatNum(goldBonus)}</strong></div>
         <div class="stat-box"><span>Forged Iron</span><strong>+${formatNum(ironBonus)}</strong></div>
       </div>
       <div class="modal-btn-row">
-        <button id="boss-ok" class="btn-iron-9slice">Continue Siege</button>
-        <button id="boss-2x" class="btn-gold-9slice">Double Spoils (Ad)</button>
+        <button id="boss-ok" class="btn-iron-9slice">Continue</button>
+        <button id="boss-2x" class="btn-gold-9slice">2x Spoils (Ad)</button>
       </div>
     `);
     this.elModalCard.querySelector('#boss-ok')?.addEventListener('click', async () => {
@@ -764,7 +680,7 @@ export class GameUI {
         this.ctrl.state.stats.totalGoldEarned += goldBonus;
         this.ctrl.state.stats.totalIronEarned += ironBonus;
         audio.playCoin();
-        this.showToast(`Doubled Boss Spoils: +${formatNum(goldBonus)}g +${ironBonus} Iron!`, 'gold');
+        this.showToast(`2x Boss Spoils: +${formatNum(goldBonus)}g +${ironBonus} Iron!`, 'gold');
       }
       this.closeModal();
     });
@@ -777,14 +693,14 @@ export class GameUI {
     const nextProv = PROVINCE_DEFS[nextProvIdx];
     this.openModal(`
       <div class="modal-header">
-        <h2 class="modal-title">Royal Campaign Expansion</h2>
-        <button class="modal-close">X</button>
+        <h2 class="modal-title">Expand Campaign</h2>
+        <button class="modal-close">✕</button>
       </div>
       <p class="modal-body-text">
-        Claim <strong>+${seals} Royal Seals</strong> and begin a fresh fortified campaign in <strong>${nextProv.name}</strong> (Gold x${nextProv.goldMult}, Iron x${nextProv.ironMult}). Your Iron Ingots, Armory Lab research, Chronicles, and 12 Royal Charters remain permanently yours.
+        Claim <strong>+${seals} Royal Seals</strong> and march into <strong>${nextProv.name}</strong> (Gold x${nextProv.goldMult}). Iron, Armory blueprints, Codex, and Royal Charters stay forever.
       </p>
       <div class="modal-btn-row">
-        <button class="btn-iron-9slice modal-close" style="width:auto;height:auto;">Cancel</button>
+        <button class="btn-iron-9slice modal-close" style="width:auto;height:auto;border-radius:6px;">Cancel</button>
         <button id="confirm-prestige" class="btn-crimson-9slice">Claim +${seals} Seals</button>
       </div>
     `);
@@ -799,21 +715,21 @@ export class GameUI {
     this.openModal(`
       <div class="modal-header">
         <h2 class="modal-title">Royal Store</h2>
-        <button class="modal-close">X</button>
+        <button class="modal-close">✕</button>
       </div>
-      <div class="card-parchment-9slice">
+      <div class="clean-card">
         <div class="item-title-row">
-          <span class="item-title">Remove Ads (Permanent)</span>
+          <span class="item-title">Remove Ads Forever</span>
           <span class="item-lv">USD 4.99</span>
         </div>
-        <p class="modal-body-text" style="margin:6px 0 8px;">
-          Permanently removes all bottom banner and between-boss interstitial advertisements across all 8 Stronghold Provinces while preserving optional voluntary Rewarded Ad bonuses. Fair one-time purchase with zero gambling or lootboxes.
+        <p class="modal-body-text" style="margin:6px 0 10px;">
+          Removes all banner and interstitial ads permanently while keeping optional Rewarded bonuses. Fair one-time purchase.
         </p>
         <div class="modal-btn-row">
           <button id="iap-buy" class="btn-gold-9slice" ${owned ? 'disabled' : ''}>
-            ${owned ? 'OWNED — ADS REMOVED' : 'Purchase — USD 4.99'}
+            ${owned ? 'OWNED' : 'Buy — USD 4.99'}
           </button>
-          <button id="iap-restore" class="btn-iron-9slice">Restore Purchase</button>
+          <button id="iap-restore" class="btn-iron-9slice">Restore</button>
         </div>
       </div>
     `);
@@ -822,7 +738,7 @@ export class GameUI {
       if (ok) {
         this.ctrl.state.removeAds = true;
         audio.playCoin();
-        this.showToast('Thank you! All forced ads permanently removed.', 'gold');
+        this.showToast('All forced ads permanently removed!', 'gold');
         this.refreshAll(true);
         this.closeModal();
       }
@@ -831,10 +747,10 @@ export class GameUI {
       const restored = await nativeBridge.restorePurchases();
       if (restored) {
         this.ctrl.state.removeAds = true;
-        this.showToast('Remove Ads purchase restored!', 'gold');
+        this.showToast('Purchase restored!', 'gold');
         this.refreshAll(true);
       } else {
-        this.showToast('No previous Remove Ads purchase found.', 'info');
+        this.showToast('No previous purchase found.', 'info');
       }
     });
   }
@@ -844,48 +760,48 @@ export class GameUI {
     const prov = PROVINCE_DEFS[this.ctrl.state.provinceIndex] || PROVINCE_DEFS[0];
     this.openModal(`
       <div class="modal-header">
-        <h2 class="modal-title">Settings & Chronicles Info</h2>
-        <button class="modal-close">X</button>
+        <h2 class="modal-title">Settings</h2>
+        <button class="modal-close">✕</button>
       </div>
 
       <div class="setting-row">
-        <span>Display Theme</span>
+        <span>Theme</span>
         <button id="set-theme" class="toggle-btn">${st.theme === 'light' ? 'Light Mode' : 'Dark Mode'}</button>
       </div>
       <div class="setting-row">
-        <span>Historical Combat SFX</span>
+        <span>SFX & Voiceover</span>
         <button id="set-sfx" class="toggle-btn ${st.sfxEnabled ? 'on' : ''}">${st.sfxEnabled ? 'ON' : 'OFF'}</button>
       </div>
       <div class="setting-row">
-        <span>Outdoor Wind Ambience (No Music)</span>
+        <span>Wind Ambience</span>
         <button id="set-amb" class="toggle-btn ${st.ambienceEnabled ? 'on' : ''}">${st.ambienceEnabled ? 'ON' : 'OFF'}</button>
       </div>
       <div class="setting-row">
-        <span>Floating Damage Numbers</span>
+        <span>Damage Numbers</span>
         <button id="set-dmg" class="toggle-btn ${st.floatingNumbers ? 'on' : ''}">${st.floatingNumbers ? 'ON' : 'OFF'}</button>
       </div>
       <div class="setting-row">
-        <span>Siege Screen Shake</span>
+        <span>Screen Shake</span>
         <button id="set-shake" class="toggle-btn ${st.screenShake ? 'on' : ''}">${st.screenShake ? 'ON' : 'OFF'}</button>
       </div>
 
       <div class="modal-btn-row">
-        <button id="act-rate" class="btn-gold-9slice">Rate Game</button>
-        <button id="act-share" class="btn-iron-9slice">Share Progress</button>
+        <button id="act-rate" class="btn-gold-9slice">Rate</button>
+        <button id="act-share" class="btn-iron-9slice">Share</button>
       </div>
 
       <div class="f7-about-box">
-        <img src="./assets/brand/f7_mark.svg" alt="F7 Developer" class="f7-about-mark" />
+        <img src="./assets/brand/f7_mark.svg" alt="F7" class="f7-about-mark" />
         <div>
-          <strong style="font-family:var(--font-display);font-size:13px;">Iron Keep: Siege Idle v2.0.0</strong>
-          <p class="modal-body-text" style="font-size:11px;margin-top:3px;">
-            Crafted by F7 Developer. A grounded historical medieval fortress idle game featuring 8 sunlit provinces, 14 siege defenses, 14 engineering blueprints, non-musical outdoor soundscapes, and fair play without lootboxes.
+          <strong style="font-family:var(--font-display);font-size:13px;">Iron Keep: Siege Idle v2.1</strong>
+          <p class="modal-body-text" style="font-size:11px;margin-top:2px;">
+            Crafted by F7 Developer. Grounded medieval warfare with studio voiceovers and clean outdoor soundscapes.
           </p>
         </div>
       </div>
 
       <div class="modal-btn-row">
-        <button id="act-tutorial" class="btn-iron-9slice" style="font-size:11px;">Replay Guide</button>
+        <button id="act-cinema" class="btn-iron-9slice" style="font-size:11px;">Cinematic Intro</button>
         <button id="act-reset" class="btn-crimson-9slice" style="font-size:11px;">Reset Save</button>
       </div>
     `);
@@ -920,17 +836,17 @@ export class GameUI {
     this.elModalCard.querySelector('#act-share')?.addEventListener('click', () => {
       audio.playUiClick();
       nativeBridge.shareGame(this.ctrl.state.wave, prov.name);
-      this.showToast('Battle progress ready to share!', 'info');
+      this.showToast('Ready to share!', 'info');
     });
-    this.elModalCard.querySelector('#act-tutorial')?.addEventListener('click', () => {
+    this.elModalCard.querySelector('#act-cinema')?.addEventListener('click', async () => {
       audio.playUiClick();
-      this.openOnboardingModal(0);
+      this.closeModal();
+      await this.replayIntroFn();
     });
     this.elModalCard.querySelector('#act-reset')?.addEventListener('click', () => {
-      if (confirm('Reset all Iron Keep progress and start fresh from Wave 1?')) {
+      if (confirm('Reset all Iron Keep progress?')) {
         this.ctrl.hardReset();
         this.closeModal();
-        this.showToast('Fresh stronghold founded!', 'info');
       }
     });
   }

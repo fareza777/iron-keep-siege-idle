@@ -419,6 +419,7 @@ export class SiegeBattleEngine {
     this.spawnEnemy(kind, hpMult, dmgMult, true);
     this.waveSpawned++;
     audio.playBossHorn();
+    setTimeout(() => audio.playBossVO(kind), 700);
     this.addShake(0.45, 5);
     this.cb.onBossSpawn(name, kind);
   }
@@ -535,6 +536,7 @@ export class SiegeBattleEngine {
     this.rallyMeter = 0;
     this.rallyActiveSec = Math.max(this.rallyActiveSec, dur);
     audio.playBossHorn();
+    setTimeout(() => audio.playRallyVO(), 420);
     this.addFloatText('SUNLIT RALLY! +50% SPD & 2x GOLD', this.width * 0.5, this.height * 0.30, '#ffe066', 1.32);
     this.addShake(0.25, 3);
   }
@@ -568,6 +570,7 @@ export class SiegeBattleEngine {
     const critChance = getCritChance(this.state);
     const critMult = getCritMult(this.state);
     const trebOrigin = this.getTrebuchetLaunchPos();
+    audio.playTacticalVO(id);
 
     if (id === 'arrow_storm') {
       const dmg = Math.max(18, getWeaponDamage('archers', this.state) * 2.3);
@@ -1665,21 +1668,15 @@ export class SiegeBattleEngine {
     }
     if (img) ctx.drawImage(img, fx, fy, fw, fh);
 
-    // Progressive wall damage cracks when HP < 65%
+    // Subtle weathered siege scorch glow on wall when HP < 55% (no jagged black lines!)
     const hpPct = this.state.wallHp / Math.max(1, getMaxWallHp(this.state));
-    if (hpPct < 0.65) {
-      ctx.strokeStyle = 'rgba(28, 20, 14, 0.72)';
-      ctx.lineWidth = hpPct < 0.35 ? 2.4 : 1.5;
-      ctx.beginPath();
-      ctx.moveTo(this.wallX - 16, baseBottom - 62);
-      ctx.lineTo(this.wallX - 24, baseBottom - 44);
-      ctx.lineTo(this.wallX - 18, baseBottom - 28);
-      if (hpPct < 0.35) {
-        ctx.moveTo(this.wallX - 46, baseBottom - 78);
-        ctx.lineTo(this.wallX - 54, baseBottom - 54);
-        ctx.lineTo(this.wallX - 42, baseBottom - 34);
-      }
-      ctx.stroke();
+    if (hpPct < 0.55) {
+      const dmgIntensity = (0.55 - hpPct) / 0.55;
+      const scorch = ctx.createRadialGradient(this.wallX - 24, baseBottom - 44, 4, this.wallX - 24, baseBottom - 44, 54);
+      scorch.addColorStop(0, `rgba(180, 48, 18, ${dmgIntensity * 0.28})`);
+      scorch.addColorStop(1, 'rgba(30, 18, 10, 0)');
+      ctx.fillStyle = scorch;
+      ctx.fillRect(Math.max(0, fx), baseBottom - 105, fw, 105);
     }
 
     if (this.regrowFlash > 0 || this.evolutionFlash > 0) {
