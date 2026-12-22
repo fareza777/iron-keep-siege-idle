@@ -15,12 +15,12 @@ import {
 } from './types';
 
 export const MILESTONES = [
-  { level: 10, mult: 2.0 },
-  { level: 25, mult: 2.5 },
-  { level: 50, mult: 3.0 },
-  { level: 100, mult: 3.5 },
-  { level: 150, mult: 4.0 },
-  { level: 200, mult: 5.0 },
+  { level: 10, mult: 1.5 },
+  { level: 25, mult: 1.65 },
+  { level: 50, mult: 1.85 },
+  { level: 100, mult: 2.0 },
+  { level: 150, mult: 2.15 },
+  { level: 200, mult: 2.3 },
 ];
 
 // =========================================================================
@@ -472,10 +472,10 @@ export const PROVINCE_DEFS: ProvinceDef[] = [
     subtitle: 'Province II — Sea-Cliff Causeway',
     description: 'Sun-drenched harbor bastion overlooking sparkling sea cliffs. Seaborne raiding columns march harder but carry rich bullion.',
     bgKey: 'coastal_fort',
-    difficultyMult: 4.5,
+    difficultyMult: 4.0,
     goldMult: 3.4,
     ironMult: 2.2,
-    unlockWaveReq: 18,
+    unlockWaveReq: 16,
     skyTint: '#4bb2f0',
   },
   {
@@ -485,10 +485,10 @@ export const PROVINCE_DEFS: ProvinceDef[] = [
     subtitle: 'Province III — Granite Gorge',
     description: 'Crisp alpine citadel commanding the narrow trade gorge. Iron-clad mountain legions test your ballistas and trebuchets.',
     bgKey: 'mountain_pass',
-    difficultyMult: 15.0,
+    difficultyMult: 13.0,
     goldMult: 10.5,
     ironMult: 4.4,
-    unlockWaveReq: 30,
+    unlockWaveReq: 28,
     skyTint: '#6c97d8',
   },
   {
@@ -498,10 +498,10 @@ export const PROVINCE_DEFS: ProvinceDef[] = [
     subtitle: 'Province IV — Golden Frontier',
     description: 'Majestic sandstone fortress guarding the caravan oasis. Warlord siege trains converge from across the sunlit dunes.',
     bgKey: 'desert_citadel',
-    difficultyMult: 48.0,
-    goldMult: 30.0,
+    difficultyMult: 42.0,
+    goldMult: 32.0,
     ironMult: 8.5,
-    unlockWaveReq: 45,
+    unlockWaveReq: 40,
     skyTint: '#e8b36b',
   },
   {
@@ -511,10 +511,10 @@ export const PROVINCE_DEFS: ProvinceDef[] = [
     subtitle: 'Province V — Amber Crossing',
     description: 'Golden autumn woodlands flanking a strategic river crossing. Veteran heavy infantry assault in dense armored formations.',
     bgKey: 'autumn_ford',
-    difficultyMult: 155.0,
-    goldMult: 88.0,
+    difficultyMult: 130.0,
+    goldMult: 95.0,
     ironMult: 16.0,
-    unlockWaveReq: 60,
+    unlockWaveReq: 54,
     skyTint: '#8cbce8',
   },
   {
@@ -524,10 +524,10 @@ export const PROVINCE_DEFS: ProvinceDef[] = [
     subtitle: 'Province VI — Sunlit Snow Crest',
     description: 'High-altitude winter stronghold bathed in crisp mountain sunlight. Cold steel and roaring boiling oil keep northern rams at bay.',
     bgKey: 'frostpeak',
-    difficultyMult: 510.0,
-    goldMult: 260.0,
+    difficultyMult: 400.0,
+    goldMult: 270.0,
     ironMult: 30.0,
-    unlockWaveReq: 75,
+    unlockWaveReq: 68,
     skyTint: '#9ec8ee',
   },
   {
@@ -537,10 +537,10 @@ export const PROVINCE_DEFS: ProvinceDef[] = [
     subtitle: 'Province VII — Terracotta Mesa',
     description: 'Carved directly into sunlit crimson mesa cliffs where relentless warlord catapult brigades challenge your stone bombards.',
     bgKey: 'redstone_canyon',
-    difficultyMult: 1650.0,
+    difficultyMult: 1200.0,
     goldMult: 760.0,
     ironMult: 55.0,
-    unlockWaveReq: 90,
+    unlockWaveReq: 84,
     skyTint: '#df9c6e',
   },
   {
@@ -550,10 +550,10 @@ export const PROVINCE_DEFS: ProvinceDef[] = [
     subtitle: 'Province VIII — Royal Heartland',
     description: 'The jewel of the realm beneath warm golden-hour skies. Only master strategists with forged Royal Charters can hold the Crown Citadel.',
     bgKey: 'imperial_crown',
-    difficultyMult: 5400.0,
-    goldMult: 2200.0,
+    difficultyMult: 3600.0,
+    goldMult: 2150.0,
     ironMult: 105.0,
-    unlockWaveReq: 110,
+    unlockWaveReq: 100,
     skyTint: '#e4c27c',
   },
 ];
@@ -768,6 +768,11 @@ export function getMilestoneMultiplier(level: number): number {
   for (const m of MILESTONES) {
     if (level >= m.level) mult *= m.mult;
   }
+  // Smooth infinite mastery scaling beyond Lv 200 (every +50 levels grants x2.1)
+  if (level >= 250) {
+    const extraTiers = Math.floor((level - 200) / 50);
+    mult *= Math.pow(2.1, extraTiers);
+  }
   return mult;
 }
 
@@ -777,7 +782,8 @@ export function getNextMilestone(level: number): { target: number; mult: number;
     if (level < m.level) return { target: m.level, mult: m.mult, prev };
     prev = m.level;
   }
-  return { target: Math.ceil((level + 1) / 50) * 50, mult: 2.0, prev };
+  const nextTarget = Math.floor(level / 50 + 1) * 50;
+  return { target: nextTarget, mult: 2.1, prev: nextTarget - 50 };
 }
 
 export function getUpgradeCost(id: UpgradeId, level: number): number {
@@ -816,31 +822,33 @@ export function getFortressTier(wallLevel: number): 1 | 2 | 3 | 4 {
 
 export function getMaxWallHp(state: SaveState): number {
   const lv = state.upgrades.wall;
-  const base = 100 + lv * 42 * getMilestoneMultiplier(lv);
-  const charterMult = 1 + state.charters.royal_masonry * 0.4;
-  const guardBonus = 1 + state.upgrades.royal_guard * 0.04;
+  // Exponential masonry reinforcement matching Enemy DPS scaling smoothly from W1 to W150+!
+  const base = (88 + lv * 26) * Math.pow(1.062, Math.max(0, lv - 1)) * getMilestoneMultiplier(lv);
+  const charterMult = Math.pow(1.24, state.charters.royal_masonry);
+  const guardBonus = 1 + state.upgrades.royal_guard * 0.05;
   return Math.round(base * charterMult * guardBonus);
 }
 
 export function getWallDamageReduction(state: SaveState): number {
-  const portcullis = state.researchLevels.reinforced_portcullis * 0.05;
-  const charter = state.charters.siege_fortitude * 0.04;
-  const knights = state.upgrades.knights > 0 ? 0.14 : 0;
-  const pikemen = state.upgrades.pikemen > 0 ? 0.08 : 0;
-  return Math.min(0.75, portcullis + charter + knights + pikemen);
+  const portcullis = state.researchLevels.reinforced_portcullis * 0.045;
+  const charter = state.charters.siege_fortitude * 0.035;
+  const knights = state.upgrades.knights > 0 ? 0.12 : 0;
+  const pikemen = state.upgrades.pikemen > 0 ? 0.07 : 0;
+  return Math.min(0.72, portcullis + charter + knights + pikemen);
 }
 
 export function getWallRegenPerSec(state: SaveState): number {
   const maxHp = getMaxWallHp(state);
-  const baseRegen = maxHp * 0.004;
-  const masonPct = state.researchLevels.master_masons * 0.012;
+  const baseRegen = maxHp * 0.003;
+  const masonPct = state.researchLevels.master_masons * 0.01;
   return baseRegen + maxHp * masonPct;
 }
 
 export function getGlobalDpsMult(state: SaveState): number {
   const research = 1 + state.researchLevels.siege_engineering * 0.25;
-  const charter = 1 + state.charters.garrison_might * 0.35;
-  const smith = 1 + state.upgrades.blacksmith * 0.1;
+  // Compounding Charter of Valor so each Prestige unlocks the next Province tier cleanly!
+  const charter = Math.pow(1.25, state.charters.garrison_might);
+  const smith = 1 + state.upgrades.blacksmith * 0.12;
   return research * charter * smith;
 }
 
@@ -849,18 +857,18 @@ export function getCritChance(state: SaveState): number {
 }
 
 export function getCritMult(state: SaveState): number {
-  return 1.85 + state.researchLevels.serrated_broadheads * 0.2 + state.charters.master_forgers * 0.25 + state.upgrades.blacksmith * 0.03;
+  return 1.8 + state.researchLevels.serrated_broadheads * 0.2 + state.charters.master_forgers * 0.25 + state.upgrades.blacksmith * 0.03;
 }
 
 export function getBossDamageMult(state: SaveState): number {
-  return 1 + state.charters.boss_slayers * 0.3;
+  return Math.pow(1.18, state.charters.boss_slayers);
 }
 
 export function getGoldMult(state: SaveState): number {
   const treasLv = state.upgrades.treasury;
-  const treasMult = 1 + treasLv * 0.18 * Math.sqrt(getMilestoneMultiplier(treasLv));
-  const mintMult = 1 + state.upgrades.royal_mint * 0.35 * Math.sqrt(getMilestoneMultiplier(state.upgrades.royal_mint));
-  const charterMult = 1 + state.charters.crown_treasury * 0.4;
+  const treasMult = 1 + treasLv * 0.16 * Math.sqrt(getMilestoneMultiplier(treasLv));
+  const mintMult = 1 + state.upgrades.royal_mint * 0.3 * Math.sqrt(getMilestoneMultiplier(state.upgrades.royal_mint));
+  const charterMult = Math.pow(1.22, state.charters.crown_treasury);
   const cartoMult = 1 + state.researchLevels.royal_cartographers * 0.18;
   const prov = PROVINCE_DEFS[state.provinceIndex] || PROVINCE_DEFS[0];
   return treasMult * mintMult * charterMult * cartoMult * prov.goldMult;
@@ -875,14 +883,23 @@ export function getIronMult(state: SaveState): number {
 }
 
 export function getPassiveGoldPerSec(state: SaveState): number {
-  const lv = state.upgrades.treasury + state.upgrades.royal_mint * 2;
-  const base = (1.6 + lv * 1.45) * Math.pow(1.06, Math.min(state.wave, 140));
-  return base * getGoldMult(state) * 0.45;
+  // Always proportional to current wave kill economy — healthy at Wave 1 AND Wave 120!
+  const waveUnitGold = getWaveEnemyGold(state.wave, state, 1.0);
+  const treasScale = 0.16 + Math.min(0.35, state.upgrades.treasury * 0.008 + state.upgrades.royal_mint * 0.015);
+  return Math.max(0.8, waveUnitGold * treasScale);
+}
+
+export function getPrestigeStartingGold(state: SaveState, targetProvIdx: number): number {
+  const prov = PROVINCE_DEFS[targetProvIdx] || PROVINCE_DEFS[0];
+  const charterBonus = 1 + state.charters.imperial_charter * 0.5 + state.charters.crown_treasury * 0.25;
+  return Math.round(45 * prov.goldMult * charterBonus);
 }
 
 export function getWeaponDamage(id: UpgradeId, state: SaveState): number {
   const lv = state.upgrades[id];
   if (lv <= 0) return 0;
+  // Smooth compound weapon forging curve (1.063^lv) + milestone spikes prevents any late-game brick wall!
+  const expScale = Math.pow(1.063, Math.max(0, lv - 1));
   const ms = getMilestoneMultiplier(lv);
   const global = getGlobalDpsMult(state);
   const ranged = 1 + state.researchLevels.forged_bolts * 0.22;
@@ -890,25 +907,25 @@ export function getWeaponDamage(id: UpgradeId, state: SaveState): number {
 
   switch (id) {
     case 'archers':
-      return (7 + lv * 4.6) * ms * global * ranged;
+      return (6 + lv * 2.2) * expScale * ms * global * ranged;
     case 'knights':
-      return (15 + lv * 10.5) * ms * global;
+      return (12 + lv * 4.8) * expScale * ms * global;
     case 'ballista':
-      return (30 + lv * 23) * ms * global * ranged;
+      return (24 + lv * 9.5) * expScale * ms * global * ranged;
     case 'pikemen':
-      return (24 + lv * 18) * ms * global;
+      return (19 + lv * 7.8) * expScale * ms * global;
     case 'trebuchet':
-      return (68 + lv * 54) * ms * global * aoe;
+      return (52 + lv * 21) * expScale * ms * global * aoe;
     case 'boiling_oil':
-      return (110 + lv * 88) * ms * global * aoe;
+      return (84 + lv * 34) * expScale * ms * global * aoe;
     case 'fire_archers':
-      return (90 + lv * 72) * ms * global * ranged * aoe;
+      return (70 + lv * 28) * expScale * ms * global * ranged * aoe;
     case 'mangonel':
-      return (140 + lv * 115) * ms * global * aoe;
+      return (110 + lv * 45) * expScale * ms * global * aoe;
     case 'siege_mortar':
-      return (340 + lv * 280) * ms * global * aoe;
+      return (250 + lv * 105) * expScale * ms * global * aoe;
     case 'royal_guard':
-      return (260 + lv * 210) * ms * global;
+      return (200 + lv * 82) * expScale * ms * global;
     default:
       return 0;
   }
@@ -919,32 +936,32 @@ export function getTotalGarrisonDps(state: SaveState): number {
   const swift = 1 + state.charters.swift_volleys * 0.08 + state.researchLevels.composite_longbows * 0.1;
   const heavySpd = 1 + state.researchLevels.counterweight_pulleys * 0.12;
 
-  const archerDps = getWeaponDamage('archers', state) * (0.95 + arrows * 0.24) * swift;
-  const knightDps = getWeaponDamage('knights', state) * 0.9;
-  const pikeDps = getWeaponDamage('pikemen', state) * 0.85;
-  const ballistaDps = getWeaponDamage('ballista', state) * 0.65 * swift;
-  const trebuchetDps = getWeaponDamage('trebuchet', state) * 0.45 * heavySpd;
-  const oilDps = getWeaponDamage('boiling_oil', state) * 0.38;
-  const fireDps = getWeaponDamage('fire_archers', state) * 0.72 * swift;
-  const mangonelDps = getWeaponDamage('mangonel', state) * 0.55 * heavySpd;
+  const archerDps = getWeaponDamage('archers', state) * (0.9 + arrows * 0.22) * swift;
+  const knightDps = getWeaponDamage('knights', state) * 0.85;
+  const pikeDps = getWeaponDamage('pikemen', state) * 0.82;
+  const ballistaDps = getWeaponDamage('ballista', state) * 0.62 * swift;
+  const trebuchetDps = getWeaponDamage('trebuchet', state) * 0.44 * heavySpd;
+  const oilDps = getWeaponDamage('boiling_oil', state) * 0.36;
+  const fireDps = getWeaponDamage('fire_archers', state) * 0.7 * swift;
+  const mangonelDps = getWeaponDamage('mangonel', state) * 0.52 * heavySpd;
   const mortarDps = getWeaponDamage('siege_mortar', state) * 0.36 * heavySpd;
-  const guardDps = getWeaponDamage('royal_guard', state) * 0.95;
+  const guardDps = getWeaponDamage('royal_guard', state) * 0.92;
 
   return archerDps + knightDps + pikeDps + ballistaDps + trebuchetDps + oilDps + fireDps + mangonelDps + mortarDps + guardDps;
 }
 
 export function getWaveEnemyHp(wave: number, provinceIndex: number, typeMult = 1): number {
   const prov = PROVINCE_DEFS[provinceIndex] || PROVINCE_DEFS[0];
-  return Math.round(24 * Math.pow(1.195, wave - 1) * prov.difficultyMult * typeMult);
+  return Math.round(38 * Math.pow(1.176, wave - 1) * prov.difficultyMult * typeMult);
 }
 
 export function getWaveEnemyDps(wave: number, provinceIndex: number, typeMult = 1): number {
   const prov = PROVINCE_DEFS[provinceIndex] || PROVINCE_DEFS[0];
-  return Math.max(2, Math.round(3.2 * Math.pow(1.165, wave - 1) * prov.difficultyMult * typeMult));
+  return Math.max(3, Math.round(4.4 * Math.pow(1.138, wave - 1) * prov.difficultyMult * typeMult));
 }
 
 export function getWaveEnemyGold(wave: number, state: SaveState, typeMult = 1): number {
-  const base = 7.5 * Math.pow(1.152, wave - 1) * typeMult;
+  const base = 5.8 * Math.pow(1.148, wave - 1) * typeMult;
   return Math.max(1, Math.round(base * getGoldMult(state)));
 }
 

@@ -15,8 +15,10 @@ import {
   getMaxWallHp,
   getPassiveGoldPerSec,
   getPrestigeSealsPreview,
+  getPrestigeStartingGold,
   getResearchCostIron,
   getResearchDurationSec,
+  getWaveEnemyGold,
   PROVINCE_DEFS,
   RESEARCH_DEFS,
   TACTICAL_DEFS,
@@ -421,7 +423,7 @@ export class GameController {
     this.state.provinceIndex = clampedProv;
     this.state.wave = 1;
     this.state.pendingBossWave = null;
-    this.state.gold = 55 + this.state.charters.crown_treasury * 35 + this.state.charters.imperial_charter * 60;
+    this.state.gold = getPrestigeStartingGold(this.state, clampedProv);
     this.state.upgrades = {
       wall: 1,
       archers: 1,
@@ -500,7 +502,9 @@ export class GameController {
     if (!this.canClaimDailyReward()) return false;
     const nextDay = (this.state.dailyStreakDay % 7) + 1;
     const def = DAILY_REWARDS[nextDay - 1];
-    const goldGain = Math.max(120, Math.round(getPassiveGoldPerSec(this.state) * 60 * def.goldMultMinutes));
+    // Proportional boost scaled cleanly to current wave economy (never breaks Wave 1 pacing!)
+    const unitGold = getWaveEnemyGold(this.state.wave, this.state, 1.0);
+    const goldGain = Math.max(95, Math.round(unitGold * (10 + def.day * 8)));
 
     this.state.gold += goldGain;
     this.state.iron += def.iron;

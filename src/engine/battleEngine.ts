@@ -412,8 +412,8 @@ export class SiegeBattleEngine {
         : kind === 'boss_siege_tower'
         ? 'TOWERING SIEGE BELFRY'
         : 'WARLORD HEAVY CATAPULT';
-    const hpMult = kind === 'boss_war_ram' ? 7.8 : kind === 'boss_siege_tower' ? 10.2 : 12.6;
-    const dmgMult = kind === 'boss_war_ram' ? 2.5 : kind === 'boss_siege_tower' ? 2.9 : 3.2;
+    const hpMult = kind === 'boss_war_ram' ? 16.0 : kind === 'boss_siege_tower' ? 20.0 : 24.0;
+    const dmgMult = kind === 'boss_war_ram' ? 2.9 : kind === 'boss_siege_tower' ? 3.3 : 3.7;
 
     this.activeBossName = name;
     this.spawnEnemy(kind, hpMult, dmgMult, true);
