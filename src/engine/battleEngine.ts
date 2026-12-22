@@ -1174,15 +1174,13 @@ export class SiegeBattleEngine {
       }
       if (!tgt) tgt = this.findTarget(true, wallFaceX);
 
-      // Stop cleanly face-to-face in front of enemy (never walking into or through enemies!)
+      // Stop cleanly face-to-face in front of enemy with a 6px deadzone (prevents 1px jitter/flicker!)
       const minStandOff = tgt ? Math.max(40, Math.round(tgt.width * 0.44 + 22)) : 40;
-      const rawEngageX = tgt ? Math.min(this.width * 0.52, Math.max(k.homeX, tgt.x - minStandOff)) : k.homeX;
-      // Never step ahead of the closest enemy's stand-off boundary
-      const engageX = tgt ? Math.min(rawEngageX, Math.max(k.homeX, tgt.x - minStandOff)) : k.homeX;
+      const engageX = tgt ? Math.min(this.width * 0.50, Math.max(k.homeX, tgt.x - minStandOff)) : k.homeX;
       const moveSpeed = k.chargeBoost > 0 ? 115 : 58;
       const dx = engageX - k.x;
 
-      if (Math.abs(dx) > 3) {
+      if (Math.abs(dx) > 6) {
         k.x += Math.sign(dx) * Math.min(Math.abs(dx), moveSpeed * dt);
         k.animTime += dt * 6;
       } else {
@@ -1211,11 +1209,19 @@ export class SiegeBattleEngine {
   }
 
   private updateEnemies(dt: number): void {
-    // Process enemies left-to-right (closest to wall first) so trailing units keep clean physical spacing!
-    const activeOrdered = this.enemies.filter((e) => e.active).sort((a, b) => a.x - b.x);
-    const placed: EnemyEntity[] = [];
+    // Deterministic per-lane FIFO ordering (sorted by x, tie-broken by stable enemyId — ZERO swap flicker!)
+    const activeOrdered = this.enemies
+      .filter((e) => e.active)
+      .sort((a, b) => {
+        const diff = a.x - b.x;
+        if (Math.abs(diff) > 0.5) return diff;
+        return (this.enemyIdMap.get(a) || 0) - (this.enemyIdMap.get(b) || 0);
+      });
+    const laneLastFront: Array<EnemyEntity | null> = [null, null, null];
     const wallFaceX = this.wallX + 24;
     const activeKnightCount = this.knights.reduce((n, k) => n + (k.active ? 1 : 0), 0);
+    // Permanent diagonal echelon per lane so adjacent lanes NEVER collide or ping-pong across each other!
+    const laneEchelonOffset = [0, 14, 28];
 
     for (const e of activeOrdered) {
       if (!e.active) continue;
@@ -1224,7 +1230,7 @@ export class SiegeBattleEngine {
       if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
       if (e.staggerTimer > 0) {
         e.staggerTimer = Math.max(0, e.staggerTimer - dt);
-        placed.push(e);
+        laneLastFront[e.lane] = e;
         continue;
       }
 
@@ -1242,19 +1248,20 @@ export class SiegeBattleEngine {
         e.knockbackVx *= Math.pow(0.08, dt);
       }
 
-      // Compute clean physical stop point:
-      // 0. Outer fortress gate face + enemy half-width so NO weapon, shield, or ram clips inside the wall!
-      const wallContactX = wallFaceX + Math.round(e.width * 0.42) + (e.kind === 'boss_war_catapult' ? e.range : 4);
+      // Compute rock-steady physical stop point (strict 1D per-lane FIFO — zero cross-lane ping-pong!):
+      // 0. Outer fortress gate face + enemy half-width + permanent lane echelon
+      const echelon = e.isBoss || e.kind === 'ram' ? 6 : laneEchelonOffset[e.lane] || 0;
+      const wallContactX = wallFaceX + Math.round(e.width * 0.42) + echelon + (e.kind === 'boss_war_catapult' ? e.range : 4);
       let stopX = wallContactX;
       let blockedByKnight = false;
 
-      // 1. Gate Knights physically block non-boss invaders (zero walking through Knights!)
+      // 1. Gate Knights physically block non-boss invaders cleanly
       if (!e.isBoss && e.kind !== 'ram') {
         for (const k of this.knights) {
           if (!k.active) continue;
           const guardsThisLane = k.lane === e.lane || (activeKnightCount === 1 && Math.abs(k.y - e.y) <= 22);
           if (guardsThisLane) {
-            const knightBlockX = k.x + Math.max(40, Math.round(e.width * 0.44 + 22));
+            const knightBlockX = k.x + Math.max(40, Math.round(e.width * 0.44 + 22)) + (k.lane === e.lane ? 0 : echelon * 0.5);
             if (knightBlockX > stopX) {
               stopX = knightBlockX;
               blockedByKnight = true;
@@ -1263,33 +1270,20 @@ export class SiegeBattleEngine {
         }
       }
 
-      // 2. 2D Physical separation against ALL already-placed enemies ahead (same lane AND diagonal echelon!)
+      // 2. Strict same-lane FIFO queue spacing behind teammate directly ahead (no teleporting!)
       let blockedByAlly = false;
-      if (!e.isBoss) {
-        for (const ahead of placed) {
-          const sameLane = ahead.lane === e.lane;
-          const isHeavyAhead = ahead.kind === 'ram' || ahead.isBoss;
-          if (sameLane) {
-            const minGap = Math.max(42, Math.round((ahead.width + e.width) * 0.48));
-            const queueX = ahead.x + minGap;
-            if (queueX > stopX) {
-              stopX = queueX;
-              blockedByAlly = true;
-            }
-          } else if (Math.abs(ahead.lane - e.lane) === 1) {
-            // Diagonal echelon clearance so foreground sprites NEVER stack dead-center over background units or Rams!
-            const minDiagGap = isHeavyAhead
-              ? Math.round((ahead.width + e.width) * 0.36)
-              : Math.round((ahead.width + e.width) * 0.24);
-            if (e.x >= ahead.x - 6 && ahead.x + minDiagGap > stopX) {
-              stopX = ahead.x + minDiagGap;
-              blockedByAlly = true;
-            }
-          }
+      const ahead = laneLastFront[e.lane];
+      if (ahead && !e.isBoss) {
+        const minGap = Math.max(40, Math.round((ahead.width + e.width) * 0.48));
+        const queueX = ahead.x + minGap;
+        if (queueX > stopX) {
+          stopX = queueX;
+          blockedByAlly = true;
         }
       }
 
-      if (e.x > stopX + 1) {
+      // Smooth hysteresis movement: never teleport backward or thrash march <-> attack on 1px deltas!
+      if (e.x > stopX + 3) {
         e.state = 'march';
         const spdMult = e.slowTimer > 0 ? 0.55 : 1.0;
         e.x = Math.max(stopX, e.x - e.speed * spdMult * dt);
@@ -1298,13 +1292,16 @@ export class SiegeBattleEngine {
           this.spawnParticle('dust', e.x + e.width * 0.25, e.y - 2, 14 + Math.random() * 14, -8 - Math.random() * 12, 4, '#c9b38c', 0.45);
         }
       } else {
-        // Push back cleanly if overlapping
-        if (e.x < stopX) e.x = stopX;
-        // Waiting behind a teammate in queue: brace ready without hitting wall from afar
-        if (blockedByAlly && !blockedByKnight && e.x > wallContactX + 36) {
+        // Gentle bounded de-overlap only if genuinely overlapping (> 2px inside stopX) — NEVER instant teleport!
+        if (e.x < stopX - 2) {
+          e.x = Math.min(stopX, e.x + Math.min(stopX - e.x, 75 * dt));
+        }
+
+        // Waiting cleanly in queue behind a teammate: hold calm ready stance (zero frame-flicker!)
+        if (blockedByAlly && !blockedByKnight && e.x > wallContactX + 24) {
           e.state = 'march';
-          e.animTime += dt * 1.6;
-          placed.push(e);
+          e.animTime = 0; // Steady braced stance while queuing
+          laneLastFront[e.lane] = e;
           continue;
         }
 
@@ -1319,7 +1316,7 @@ export class SiegeBattleEngine {
               this.addFloatText('RAM SLAM!', this.wallX + 20, this.roadYMin - 60, '#ff6b6b', 1.3);
               e.bossSpecialCd = 6.2;
             }
-            placed.push(e);
+            laneLastFront[e.lane] = e;
             continue;
           }
           e.bossSpecialCd -= dt;
@@ -1327,7 +1324,7 @@ export class SiegeBattleEngine {
             e.bossWindupTimer = 2.3;
             audio.playBossHorn();
             this.addFloatText('BRACE GATE! STAGGER NOW!', e.x, e.y - e.height - 16, '#ffd43b', 1.18);
-            placed.push(e);
+            laneLastFront[e.lane] = e;
             continue;
           }
         } else if (e.kind === 'boss_siege_tower') {
@@ -1356,7 +1353,7 @@ export class SiegeBattleEngine {
         }
       }
 
-      placed.push(e);
+      laneLastFront[e.lane] = e;
     }
   }
 
@@ -1811,18 +1808,21 @@ export class SiegeBattleEngine {
     // 6. Stuck Arrows in the Dirt Siege Road
     this.renderStuckArrows(ctx);
 
-    // 7. Depth-sorted battlefield entities
-    const renderList: Array<{ y: number; draw: () => void }> = [];
+    // 7. Depth-sorted battlefield entities with deterministic tie-breakers (zero Z-order flicker!)
+    const renderList: Array<{ y: number; x: number; id: number; draw: () => void }> = [];
     if (this.supplyCart.active) {
-      renderList.push({ y: this.supplyCart.y + 4, draw: () => this.renderSupplyCart(ctx) });
+      renderList.push({ y: this.supplyCart.y + 4, x: this.supplyCart.x, id: -10, draw: () => this.renderSupplyCart(ctx) });
     }
-    for (const k of this.knights) {
-      if (k.active) renderList.push({ y: k.y, draw: () => this.renderKnight(ctx, k) });
+    for (let i = 0; i < this.knights.length; i++) {
+      const k = this.knights[i];
+      if (k.active) renderList.push({ y: k.y, x: k.x, id: -5 + i, draw: () => this.renderKnight(ctx, k) });
     }
     for (const e of this.enemies) {
-      if (e.active) renderList.push({ y: e.y, draw: () => this.renderEnemy(ctx, e) });
+      if (e.active) {
+        renderList.push({ y: e.y, x: e.x, id: this.enemyIdMap.get(e) || 0, draw: () => this.renderEnemy(ctx, e) });
+      }
     }
-    renderList.sort((a, b) => a.y - b.y);
+    renderList.sort((a, b) => (a.y - b.y) || (a.x - b.x) || (a.id - b.id));
     for (const item of renderList) item.draw();
 
     // 8. Projectiles, Particles & Floating Texts
