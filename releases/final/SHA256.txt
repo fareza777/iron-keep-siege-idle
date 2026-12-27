@@ -1,0 +1,4 @@
+File: C:\Iron Keep Idle\releases\final\IronKeep-IdleCastleDefense-2.3.4.aab
+Size: 20939202 bytes
+SHA-256: 72b63e24e4630f130291977122cfefb388e3798f7eeb895b219c02fa464cd839
+Built: 2026-12-22T11:40:32+07:00

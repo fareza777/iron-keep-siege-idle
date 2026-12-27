@@ -1,6 +1,6 @@
 {
   "appId": "com.f7developer.ironkeepsiege",
-  "appName": "Iron Keep: Siege Idle",
+  "appName": "Iron Keep: Idle Castle Defense",
   "webDir": "dist",
   "android": {
     "allowMixedContent": false,

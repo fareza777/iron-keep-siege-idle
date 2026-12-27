@@ -20,6 +20,7 @@ import com.android.billingclient.api.BillingClientStateListener;
 import com.android.billingclient.api.BillingFlowParams;
 import com.android.billingclient.api.BillingResult;
 import com.android.billingclient.api.ProductDetails;
+import com.android.billingclient.api.PendingPurchasesParams;
 import com.android.billingclient.api.Purchase;
 import com.android.billingclient.api.PurchasesUpdatedListener;
 import com.android.billingclient.api.QueryProductDetailsParams;
@@ -59,7 +60,7 @@ public class F7NativePlugin extends Plugin implements PurchasesUpdatedListener {
         if (billingClient == null) {
             billingClient = BillingClient.newBuilder(getContext())
                     .setListener(this)
-                    .enablePendingPurchases()
+                    .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
                     .build();
         }
         if (billingClient.isReady()) {
@@ -256,7 +257,8 @@ public class F7NativePlugin extends Plugin implements PurchasesUpdatedListener {
                                     .setProductType(BillingClient.ProductType.INAPP)
                                     .build()
                     )).build();
-            billingClient.queryProductDetailsAsync(params, (billingResult, list) -> {
+            billingClient.queryProductDetailsAsync(params, (billingResult, productDetailsResult) -> {
+                List<ProductDetails> list = productDetailsResult == null ? null : productDetailsResult.getProductDetailsList();
                 if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK && list != null && !list.isEmpty()) {
                     ProductDetails details = list.get(0);
                     BillingFlowParams flowParams = BillingFlowParams.newBuilder()

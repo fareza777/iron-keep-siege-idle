@@ -1,4 +1,4 @@
-# Iron Keep: Siege Idle
+# Iron Keep: Idle Castle Defense
 
 A high-craft, full-animation 2D portrait medieval fortress siege idle game built for **Android (Google Play APK & AAB)** and **Web/HTML5** by **F7 Developer**.
 
@@ -16,7 +16,7 @@ A high-craft, full-animation 2D portrait medieval fortress siege idle game built
 - **Clean Historical Audio:** Outdoor wind ambience & procedural medieval combat/UI SFX (bowstrings, steel clashes, boulder impacts, coin clinks) with zero instrumental BGM and separate volume/mute controls.
 - **F7 Developer Standards:**
   - Default English & **Light Mode** default + Light/Dark Theme Settings, justified narrative text, minimal scrolling.
-  - **Sequential Dual Splash Screen:** Game Title Logo (`Iron Keep: Siege Idle`) followed by the official **F7 Developer** portrait brand splash video.
+  - **Sequential Dual Splash Screen:** Game Title Logo (`Iron Keep: Idle Castle Defense`) followed by the official **F7 Developer** portrait brand splash video.
   - **3-Step Interactive Onboarding**, Settings, About, Rate, Share, Achievements, and 7-Day Daily Rewards.
   - **Policy-Compliant AdMob & Play Billing (`F7NativePlugin.java`):** SafeArea-protected bottom Banner, natural-break Interstitial, voluntary Rewarded Ads, and **Remove Ads IAP (USD 4.99)** with **Restore Purchase**.
   - Bulletproof checksum-guarded auto-save with backup slot and 8–12h Offline Progression report.

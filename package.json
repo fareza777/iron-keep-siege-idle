@@ -2,7 +2,7 @@
   "name": "iron-keep-siege-idle",
   "version": "1.0.0",
   "private": true,
-  "description": "Iron Keep: Siege Idle — High-craft 2D portrait medieval fortress siege idle game by F7 Developer",
+  "description": "Iron Keep: Idle Castle Defense — High-craft 2D portrait medieval fortress siege idle game by F7 Developer",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
